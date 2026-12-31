@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Grayline</title><meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="/style.css"></head><body>
+<aside id="rail"><div id="brand"><img src="/grayline.svg" alt="" width="38" height="38"><b>Grayline</b></div>
+<div id="sides" role="group" aria-label="Which radio side"></div><nav id="nav" aria-label="Pages"></nav><button id="off">Power off</button></aside>
+<div id="col"><header id="top">
+<div class="rig" id="hhead"><div class="tune"><div id="freq" role="group" aria-label="Frequency. Scroll on a digit to tune"></div><div id="sub">Starting</div></div>
+<div id="lamp" role="status">...</div>
+<div class="meters"><div class="meter"><span id="mlabel">Signal</span><div class="scale"><i id="mbar"></i></div><b id="mval"></b></div>
+<div class="meter" id="swrrow"><span>SWR</span><div class="scale"><i id="sbar"></i></div><b id="sval"></b></div></div>
+<div class="grow"></div><button id="find" title="Type a call, frequency, grid or command"><span>Find a call, frequency or command</span> <kbd>/</kbd></button><div class="clock"><b id="utc"></b><span><span id="local"></span> <button id="grid" class="plain" title="Your grid square. Click to copy"></button></span></div>
+<button id="stop" class="stopb" title="Esc also stops">Stop transmitting</button></div>
+<div id="fhead" class="rig"></div>
+<div id="dialask" class="notice row" role="status" hidden></div>
+<canvas id="dial" height="58" aria-label="Band dial. Click to tune"></canvas></header>
+<div id="body"><div id="page"><div id="phead"><div><h1 id="ptitle"></h1><p id="psub"></p></div><div id="ptabs"></div></div><main id="main" tabindex="-1"></main></div><aside id="side" aria-label="Contact" hidden></aside></div>
+<footer id="foot"><div id="tasks" aria-live="polite"></div><button id="logbtn" class="plain" aria-expanded="false"></button><div id="events" hidden></div></footer></div>
+<div id="gate" hidden></div><div id="setup" hidden></div><div id="toast" role="alert" hidden></div><dialog id="dlg"></dialog>
+<script type="module" src="/app.js"></script></body></html>

@@ -1,0 +1,7 @@
+numpy
+pyserial
+sounddevice
+pywebview
+bleak
+pycairo
+pillow

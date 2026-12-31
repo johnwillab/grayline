@@ -1,0 +1,60 @@
+name: Test and build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-numpy python3-serial python3-cairo python3-pil python3-pytest python3-pytest-xdist python3-dbus python3-gi libhamlib-utils wsjtx poppler-utils alsa-utils
+          curl -sSLo pat.deb https://github.com/la5nta/pat/releases/download/v1.1.0/pat_1.1.0_linux_amd64.deb
+          echo "9333aca06e66d42fdf21de48622e14f431e12602c5c69273658a2ee29a6ea9f3  pat.deb" | sha256sum -c
+          sudo apt-get install -y ./pat.deb
+      - run: python3 -m pytest -q -n 4 --dist loadfile tests
+      - run: packaging/deb.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: Grayline-deb, path: dist/*.deb}
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - shell: pwsh
+        run: |
+          python -m pip install -r requirements-windows.txt pytest pytest-xdist
+          packaging/windows.ps1 -ToolsOnly
+          Add-Content $env:GITHUB_PATH "$pwd\build\tools\hamlib"
+          Add-Content $env:GITHUB_PATH "$pwd\build\tools\poppler"
+      - name: How Hamlib answers here
+        run: python packaging/hamlib_check.py
+      - name: Tests that don't need Linux sound or WSJT-X
+        run: python -m pytest -q -n 4 --dist loadfile tests/test_core.py tests/test_setup.py tests/test_rigs.py tests/test_links.py tests/test_session.py tests/test_field.py tests/test_log.py tests/test_server.py
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - shell: pwsh
+        run: packaging/windows.ps1
+      - name: The built program starts and answers
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\Grayline\Grayline.exe "--sim --no-window --port 8765" -PassThru
+          $ok = $false
+          foreach ($i in 1..40) { Start-Sleep 1; try { $ok = (Invoke-WebRequest http://127.0.0.1:8765/style.css -UseBasicParsing).StatusCode -eq 200 } catch { }; if ($ok) { break } }
+          Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "Grayline.exe didn't start" }
+      - uses: actions/upload-artifact@v4
+        with: {name: Grayline-Setup, path: dist/Grayline-Setup.exe, if-no-files-found: warn}
+      - uses: actions/upload-artifact@v4
+        with: {name: Grayline-windows-folder, path: dist/Grayline}

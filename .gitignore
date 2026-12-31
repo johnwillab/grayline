@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+*.wav
+*.log
+wrl_key
+config.json
+pat-config*.json
+*.db
+build/
+dist/
+*.spec

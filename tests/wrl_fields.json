@@ -1,0 +1,120 @@
+{
+ "ContactCreate": {
+  "fields": [
+   "band",
+   "call",
+   "freq",
+   "gridsquare",
+   "logbookId",
+   "mode",
+   "myActivities",
+   "myGridsquare",
+   "name",
+   "notes",
+   "operator",
+   "programId",
+   "qth",
+   "rstRcvd",
+   "rstSent",
+   "state",
+   "stationCallsign",
+   "theirActivities",
+   "timestamp",
+   "txPwr"
+  ],
+  "required": [
+   "programId",
+   "call",
+   "timestamp",
+   "freq",
+   "band",
+   "mode"
+  ],
+  "types": {
+   "programId": "string",
+   "logbookId": [
+    "string",
+    "null"
+   ],
+   "call": "string",
+   "timestamp": null,
+   "freq": "number",
+   "band": [
+    "string",
+    "number"
+   ],
+   "mode": "string",
+   "rstSent": "string",
+   "rstRcvd": "string",
+   "txPwr": "string",
+   "notes": "string",
+   "stationCallsign": "string",
+   "myGridsquare": "string",
+   "name": "string",
+   "gridsquare": "string",
+   "qth": "string",
+   "state": "string",
+   "operator": "string",
+   "myActivities": [
+    "array",
+    "null"
+   ],
+   "theirActivities": [
+    "array",
+    "null"
+   ]
+  }
+ },
+ "ContactUpdate": {
+  "fields": [
+   "band",
+   "call",
+   "freq",
+   "gridsquare",
+   "mode",
+   "myActivities",
+   "myGridsquare",
+   "name",
+   "notes",
+   "operator",
+   "qth",
+   "rstRcvd",
+   "rstSent",
+   "state",
+   "stationCallsign",
+   "theirActivities",
+   "timestamp",
+   "txPwr"
+  ],
+  "required": [],
+  "types": {
+   "call": "string",
+   "timestamp": null,
+   "freq": "number",
+   "band": [
+    "string",
+    "number"
+   ],
+   "mode": "string",
+   "rstSent": "string",
+   "rstRcvd": "string",
+   "txPwr": "string",
+   "notes": "string",
+   "stationCallsign": "string",
+   "myGridsquare": "string",
+   "name": "string",
+   "gridsquare": "string",
+   "qth": "string",
+   "state": "string",
+   "operator": "string",
+   "myActivities": [
+    "array",
+    "null"
+   ],
+   "theirActivities": [
+    "array",
+    "null"
+   ]
+  }
+ }
+}
