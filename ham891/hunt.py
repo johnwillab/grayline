@@ -3,7 +3,7 @@ import pathlib
 import time
 import wave
 
-from . import config, ft8, online
+from . import config, feeds, ft8, online
 from .errors import Busy
 from .places import grid_to_ll
 
@@ -154,14 +154,25 @@ class Hunt:
             q = self.book.unfilled()
             if not q:
                 continue
-            if self.places.describe(q["call"])["country"] not in ("United States", "Alaska", "Hawaii"):
-                self.book.edit(q["id"], filled=1)
-                continue
             try:
-                r = online.lookup(q["call"])
+                found = self.details(q["call"], q["park"])
             except ValueError:
                 self.quit.wait(60)
                 continue
-            self.book.edit(q["id"], filled=1, state=q["state"] or r.get("state", ""), name=q["name"] or r.get("name", ""),
-                           grid=q["grid"] or r.get("grid", ""))
+            self.book.edit(q["id"], quiet=q["filled"] == "wrl", filled=1, **{k: q[k] or found[k] for k in ("name", "state", "grid")})      # one logged on WRL is only completed here
             self._needs = None
+
+    def listed(self, call):
+        """Whether public license records cover this station. Asking about others only wastes time."""
+        c = self.places.country(online.base_call(call))
+        return not c or c["country"] in online.LISTED
+
+    def details(self, call, park=""):
+        """A station's name from the license records, and where it was: in the park, or at home if it wasn't portable. ValueError if that can't be reached now."""
+        r = online.lookup(call) if self.listed(call) and online.base_call(call) else {}
+        ref = next((x for x in (park or "").split(",") if x and online.kind_of(x) == "POTA"), "")
+        try:
+            at = feeds.park(ref) if ref else {} if "/" in call or park else r
+        except feeds.NotFound:
+            at = {}
+        return {"name": r.get("name", ""), "state": at.get("state", ""), "grid": at.get("grid", "")}

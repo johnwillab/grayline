@@ -46,6 +46,14 @@ def ask_first(station, asked):
     return True
 
 
+def stop_sending(station):
+    """What the Stop button does, for when there is no page to press it on."""
+    try:
+        station.field.stop()
+    finally:
+        station.stop_tx("The window failed and was opened again")
+
+
 def run_webview(url, station):
     import webview
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
@@ -140,6 +148,20 @@ def run_gtk(url, station):
         station.shutdown()          # radio and PTT first, before any window cleanup
         loop.quit()
         return False
+    died = []
+
+    def page_died(*_):
+        """The Stop button is on the page, so nothing may go on sending while it's gone. Stop, then bring the page back."""
+        threading.Thread(target=stop_sending, args=(station,), daemon=True).start()
+        died.append(time.monotonic())
+        if len(died) < 4 or died[-1] - died[-4] > 60:
+            v.load_uri(url)
+        else:                                                 # it dies as fast as it comes back
+            asked.append(1)                                   # so the first press on X closes
+            w.remove(v)
+            w.add(Gtk.Label(label="Grayline's window keeps failing on this computer. Sending has stopped.\nClose this window and open Grayline again."))
+            w.show_all()
+    v.connect("web-process-terminated", page_died)
     w.connect("delete-event", closing)
     station.close_window = lambda: GLib.idle_add(finish)
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):

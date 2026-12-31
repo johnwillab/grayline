@@ -1,5 +1,5 @@
 // The contact panel. Pick a person anywhere and it opens here: tune, make the contact, log it, close.
-import {bandOf, S, A, $, h, get, act, btn, field, toast, dist, dir, utc, ago} from '/core.js';
+import {bandOf, S, A, $, h, get, act, btn, field, toast, dist, dir, utc, logMode, report} from '/core.js'; import {past} from '/lookup.js';
 import {waterfall, MAC, fillMacro} from '/view_digital.js'; import {talk, hand, marks, pickTone} from '/view_morse.js';
 
 let cur, wf, timer;
@@ -47,11 +47,11 @@ async function about(c) {
     h('p.mute', {}, line(`${(s.khz / 1e3).toFixed(4)} MHz ${s.mode || ''}`.trim(), w.at ? dist(w) : dist(s), dir(w.at ? w.deg : s.deg), w.at && w.at_from !== 'they sent it' && `grid ${w.at}, ${w.at_from}`)),
     s.park && h('p', {}, `${s.park} ${s.name || ''}${s.loc ? ', ' + s.loc : ''}`),
     s.note && h('p.mute.small', {}, s.note),
-    h('div.row', {}, NEW[s.new] && h('span.chip.new', {}, NEW[s.new]), w.times ? h('span.chip', {}, `Worked ${w.times === 1 ? 'once' : w.times + ' times'}, last on ${w.before[0].band} ${w.before[0].mode}, ${ago(Date.parse(w.before[0].ts) / 1e3)}`) : w.before && h('span.chip', {}, 'Not in your log yet'))].filter(Boolean));
+    h('div.row', {}, NEW[s.new] && h('span.chip.new', {}, NEW[s.new]), w.before && h('span.chip', {}, past(w)))].filter(Boolean));
   draw();
   const w = await get('station', {call: s.call, grid: s.grid || ''}).catch(() => ({})); if (cur !== c) return;
   c.info = {}; draw({}, w);
-  if (/^(United States|Alaska|Hawaii)$/.test(s.country || w.country || '')) { c.info = await get('lookup', {call: s.call}).catch(() => ({})); if (cur === c) draw(c.info, s.grid ? w : {...w, ...await get('station', {call: s.call}).catch(() => ({}))}); }
+  if (w.listed) { c.info = await get('lookup', {call: s.call}).catch(() => ({})); if (cur === c) draw(c.info, s.grid ? w : {...w, ...await get('station', {call: s.call}).catch(() => ({}))}); }
 }
 
 // ---- FT8, FT4, JT9
@@ -75,18 +75,19 @@ function slot(c) {
 }
 
 // ---- the log form, shared by voice and keyboard contacts
+const atHome = c => !c.s.park && !c.s.call.includes('/'); // only then is the address on their license where they are
 function form(c, digital) {
-  const con = S.cfg.contest || {}, I = (v, w, p = {}) => h('input', {value: v ?? '', style: `width:${w}px`, ...p}), r0 = digital || c.mode === 'CW' ? '599' : '59';
-  const f = c.form = {sent: I(r0, 70), rcvd: I(r0, 70), name: I('', 130), state: I(/^US-[A-Z]{2}$/.test(c.s.loc || '') ? c.s.loc.slice(3) : '', 60), comment: I('', 250)};
+  const con = S.cfg.contest || {}, I = (v, w, p = {}) => h('input', {value: v ?? '', style: `width:${w}px`, ...p}), r0 = digital || c.mode === 'CW' ? '599' : report(c.mode || 'SSB'), md = I('', 90), ask = field('Mode', md); ask.hidden = true;
+  const f = c.form = {sent: I(r0, 70), rcvd: I(r0, 70), name: I('', 170), state: I(/^US-[A-Z]{2}$/.test(c.s.loc || '') ? c.s.loc.slice(3) : '', 60), comment: I('', 250)};
   if (con.name) { f.exch_sent = I([con.send, con.serial && String(con.next).padStart(3, '0')].filter(Boolean).join(' '), 90); f.exch_rcvd = I('', 90); }
   const N = {sent: 'Report sent', rcvd: 'Report received', name: 'Name', state: 'State', comment: 'Notes', exch_sent: 'Sent in contest', exch_rcvd: 'Received in contest'};
-  const save = btn('Log contact', async b => { const cw = c.kind === 'morse';
+  const save = btn('Log contact', async b => { const cw = c.kind === 'morse', mode = cw ? 'CW' : digital ? S.txt.mode : logMode() || c.s.mode || md.value.trim(); if (!mode) { ask.hidden = false; md.focus(); return toast('Which mode was it? Your radio is set for data, so it can\'t tell.'); }
     const v = Object.fromEntries(Object.entries(f).map(([k, e]) => [k, e.value.trim()]));
-    await act('log_add', {...v, call: c.s.call, mhz: cw ? (S.freq + S.cw.tone) / 1e6 : digital ? (S.freq + S.txt.tone) / 1e6 : (S.radio ? S.freq : c.s.khz * 1e3) / 1e6, mode: cw ? 'CW' : digital ? S.txt.mode : /SB/.test(S.mode) ? 'SSB' : S.mode || c.s.mode, park: c.s.src === 'POTA' ? c.s.park : '', grid: c.s.grid || c.info?.grid || '', contest: con.name || ''}, b);
+    await act('log_add', {...v, call: c.s.call, mhz: cw ? (S.freq + S.cw.tone) / 1e6 : digital ? (S.freq + S.txt.tone) / 1e6 : (S.radio ? S.freq : c.s.khz * 1e3) / 1e6, mode, park: c.s.park || '', grid: c.s.grid || atHome(c) && c.info?.grid || '', contest: con.name || ''}, b);
   }, 'go');
-  return h('div.stack', {}, h('div.row', {}, Object.keys(f).map(k => field(N[k], f[k]))), h('div.row', {}, save, c.s.src === 'POTA' && btn('Spot them again', b => respot(c, b))));
+  return h('div.stack', {}, h('div.row', {}, Object.keys(f).map(k => field(N[k], f[k])), ask), h('div.row', {}, save, c.s.src === 'POTA' && btn('Spot them again', b => respot(c, b))));
 }
-const fillForm = c => { if (c.info?.found && c.form && !c.filled) { c.filled = 1; c.form.name.value ||= (c.info.name || '').split(' ')[0]; c.form.state.value ||= c.info.state || ''; } };
+const fillForm = c => { if (c.info?.found && c.form && !c.filled) { c.filled = 1; c.form.name.value ||= c.info.name || ''; if (atHome(c)) c.form.state.value ||= c.info.state || ''; } };
 async function respot(c, b) { if (b.dataset.sure) { const r = await act('pota_spot', {call: c.s.call, khz: c.s.khz, park: c.s.park, mode: c.s.mode, note: c.form.comment.value}, b); if (r) { toast('Posted on the POTA site.'); b.hidden = true; } } else { b.dataset.sure = 1; b.textContent = 'Post publicly with my callsign?'; } }
 
 // ---- voice, and anything outside the digital segments

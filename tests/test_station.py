@@ -76,3 +76,13 @@ def test_gateway_out_of_band_refused(st):
     st.activity = "idle"
     with pytest.raises(guard.Blocked): st.winlink_radio([{"call": "X", "dial": 10_145_000, "bw": "500MAX"}])
     assert st.activity == "idle"
+
+
+def test_nothing_is_sent_once_the_page_has_died(st):
+    """The Stop button is on the page. The window calls this when WebKit crashes, and it has to work even if the VHF side doesn't."""
+    from types import SimpleNamespace
+    from ham891 import window
+    def broken(): raise OSError("no Bluetooth")
+    st.field, st.tx_on, st.hunting = SimpleNamespace(stop=broken, close=lambda: None), True, ["W1AW"]
+    with pytest.raises(OSError): window.stop_sending(st)
+    assert not st.tx_on and not st.hunting and st.abort.is_set() and "transmit is off" in list(st.events)[-1]["text"]

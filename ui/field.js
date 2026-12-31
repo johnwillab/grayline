@@ -1,5 +1,5 @@
 // The VHF/UHF and field side: overview, net control, deployments, APRS, the UVL-15W's channels and the binder.
-import {S, A, $, h, get, act, blob, btn, seg, field, toast, dlg, ask, dist, dir, ago, keep, fromGrid} from '/core.js'; import {worldMap} from '/map.js'; import {lookup} from '/view_digital.js'; import * as net from '/net.js'; import {deployment} from '/deploy.js'; import {records, exportButton} from '/records.js'; import {radio} from '/control.js';
+import {S, A, $, h, get, act, blob, btn, seg, field, toast, dlg, ask, dist, dir, ago, keep, fromGrid} from '/core.js'; import {worldMap} from '/map.js'; import {lookup} from '/lookup.js'; import * as net from '/net.js'; import {deployment} from '/deploy.js'; import {records, exportButton} from '/records.js'; import {radio} from '/control.js';
 export const F = {set: {}}; export let K = {}; // live state, and fixed facts
 export const f = (a, b, el) => act('f/' + a, b, el).then(r => { pull(); return r; });
 export const go = (...d) => dispatchEvent(new CustomEvent('goto', {detail: d})), P = (t, ...k) => h('section.panel.stack', {}, h('h2', {}, t), ...k);

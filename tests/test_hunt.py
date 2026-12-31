@@ -65,6 +65,8 @@ def test_awards_and_cabrillo(h):
     for c, s, m in (("W1AW", "CT", "SSB"), ("K7ABC", "MT", "CW")):
         h.log_contact(call=c, freq=7.2, band="40m", mode=m, state=s, contest="ARRL-RTTY", rst_sent="59", rst_rcvd="59", exch_sent="MT", exch_rcvd=s, my_park="US-0001")
     a = awards.progress([dict(x, **h.places.describe(x["call"], "")) for x in h.book.search()])
+    for n, of, level in ((9, 10, "Bronze"), (10, 20, "Silver"), (60, 75, "Sapphire"), (75, 100, ""), (212, 300, "")):       # the next Parks on the Air award
+        p = awards.progress([{**h.book.one(1), "park": f"US-{i:04}"} for i in range(n)])["parks"]; assert (p["n"], p["of"], p["level"]) == (n, of, level)
     assert a["states"]["n"] == 2 and a["countries"]["n"] == 1 and a["activations"][0]["n"] == 2 and not a["activations"][0]["ok"]
     t, n = h.book.cabrillo("W1AW", "ARRL-RTTY"); assert n == 2 and "QSO:  7200 PH" in t and t.endswith("END-OF-LOG:\n")
 

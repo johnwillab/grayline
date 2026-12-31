@@ -49,7 +49,7 @@ class Station(Digital, Morse, Mail, Hunt, Finish):
         self.finish_init()
         self._lock, self._key_lock = threading.RLock(), threading.Lock()
         self.wl_state = {"busy": False, "text": "", "tries": [], "session": []}
-        self._wrl_wait = 0.0
+        self._wrl_wait, self._wrl_held, self._wrl_read = 0.0, {}, config.load_json("wrl-pull.json", {}).get("at", 0)
         self._power_told, self.fixed, self.setups = False, False, 0           # fixed: the pretend radio, which Setup never swaps out
         self.no_winlink, self.last_poll = "", 0.0
         self.wrl_msg = ""
@@ -529,7 +529,7 @@ class Station(Digital, Morse, Mail, Hunt, Finish):
     def log_contact(self, **q):
         """Every contact goes through here, so the park, contest and side panel always agree."""
         q.setdefault("my_park", self.cfg["my_park"])
-        i = self.book.add(**q)
+        i = self.book.add(**{"my_call": self.cfg["mycall"], "my_grid": self.cfg["grid"], **q})
         self.note_logged(q["call"].strip().upper(), i)
         return i
 
@@ -574,57 +574,94 @@ class Station(Digital, Morse, Mail, Hunt, Finish):
 
     # -- WRL
     def _wrl_loop(self):
-        pulled = 0.0
+        pull_at = 0.0
         while not self.quit.wait(3):
             key = config.wrl_key()
-            if not (key and self.cfg["wrl_enabled"]) or time.time() < self._wrl_wait:
+            if not key or self.fixed or time.time() < self._wrl_wait:
                 continue
-            for q in self.book.pending():
-                try:
-                    if q["wrl"] == "edited" and q["wrl_id"]:
-                        online.wrl_update(key, q["wrl_id"], q, self.cfg["mycall"], self.cfg["grid"])
-                        self.book.mark(q["id"], "sent")
-                        self.log(f"Updated {q['call']} in your WRL logbook.", "good")
-                    else:
-                        r = online.wrl_send(key, q, self.cfg["mycall"], self.cfg["grid"], logbook=self.cfg["wrl_logbook"]) or {}
-                        self.book.mark(q["id"], "sent", "", r.get("id"))
-                        self.log(f"{q['call']} is in your WRL logbook.", "good")
-                    self.wrl_msg = ""
-                except online.WrlError as e:
-                    if e.retry:
-                        self._wrl_wait, self.wrl_msg = time.time() + e.wait, str(e)
-                        break
-                    self.book.mark(q["id"], "failed", str(e))
-                    self.log(f"WRL refused {q['call']}: {e}", "error")
-                self.quit.wait(1.1)
-            if self.cfg["wrl_pull"] and time.time() - pulled > 6 * 3600 and not self.book.pending():
-                pulled = time.time()
-                try:
+            try:
+                for wid in self.book.doomed():
+                    self._wrl_remove(key, wid)
+                if self.cfg["wrl_enabled"]:
+                    for q in self.book.pending():
+                        if not self._wrl_early(q):
+                            self._wrl_one(key, q)
+                            self.quit.wait(1.1)                # it takes 60 a minute
+                if self.cfg["wrl_pull"] and time.time() > pull_at:
                     self.wrl_pull()
-                except online.WrlError as e:
-                    self.wrl_msg = str(e)
+                    pull_at = time.time() + 6 * 3600
+                self.wrl_msg = ""
+            except online.WrlError as e:                       # nothing is lost: it all waits for the next try
+                self._wrl_wait, self.wrl_msg = time.time() + max(e.wait, 5), str(e)
+            except Exception as e:                             # an answer nobody expected mustn't end sending until the next start
+                why = f"Grayline couldn't read World Radio League's answer ({type(e).__name__}). It tries again in five minutes."
+                if why != self.wrl_msg:
+                    self.log(why, "error")
+                self._wrl_wait, self.wrl_msg = time.time() + 300, why
+
+    def _wrl_early(self, q):
+        """A new contact waits a few seconds for its name and state, so it arrives complete instead of needing a second change."""
+        if q["wrl"] != "pending" or q["filled"] or q["name"] and q["state"] or not self.cfg["fill_log"]:
+            return False
+        return time.time() < self._wrl_held.setdefault(q["id"], time.time() + 45)
+
+    def _wrl_one(self, key, q):
+        """Send one contact, or the changes to one. Raises only when it's worth trying again later."""
+        change = q["wrl"] == "edited" and q["wrl_id"]
+        try:
+            if change:
+                r = online.wrl_update(key, q["wrl_id"], q)
+            else:
+                r = online.wrl_send(key, q, self.cfg["mycall"], self.cfg["grid"], logbook=self.cfg["wrl_logbook"])
+            if r.get("duplicate"):                             # already there, perhaps from a phone
+                self.book.link(q["id"], online.wrl_one(key, r["id"]))
+            else:
+                self.book.taken(q, r)
+            self.log(f"Updated {q['call']} in your WRL logbook." if change else f"{q['call']} is in your WRL logbook." + (" " + r["told"] if r.get("told") else ""), "good")
+        except online.WrlError as e:
+            if e.retry:
+                raise
+            lost = e.code == "NOT_FOUND"
+            self.book.refused(q, "It isn't in your WRL logbook any more." if lost else str(e), lost)
+            self.log(f"{q['call']} isn't in your WRL logbook any more, so the change wasn't sent. Send it again from the Log page if you want it back." if lost else
+                     f"WRL refused {q['call']}: {e}", "error")
+
+    def _wrl_remove(self, key, wid):
+        try:
+            online.wrl_delete(key, wid)
+            self.log("Deleted a contact from your WRL logbook.", "good")
+        except online.WrlError as e:
+            if e.retry:
+                raise
+            self.log(f"WRL wouldn't delete a contact: {e}", "error")
+        self.book.gone(wid)
 
     def wrl_pull(self, everything=False):
-        """Copy contacts logged elsewhere (the WRL site or app) into this log, so 'worked before' and awards are right."""
+        """Copy contacts logged elsewhere (the WRL site or app) into this log, and what was corrected there, so 'worked before' and awards are right.
+        It reads the last week or so, and the whole logbook once a week."""
         key = config.wrl_key()
         if not key:
             raise Busy("Save your WRL key in Settings first.")
-        last = "" if everything else config.load_json("wrl-pull.json", {}).get("until", "")
-        began, seen, added = time.time(), 0, 0
+        old = config.load_json("wrl-pull.json", {})
+        last = "" if everything or time.time() - old.get("full", 0) > 7 * 86400 else old.get("until", "")
+        began, seen, added, fixed = time.time(), 0, 0, []
         try:
             for rows in online.wrl_pages(key, last):
                 seen += len(rows)
-                added += self.book.merge_wrl(rows)
+                a, f = self.book.merge_wrl(rows)
+                added, fixed = added + a, fixed + f
                 self.tasks.set("wrl", "World Radio League", f"Reading your logbook, {seen} contacts so far", None, None)
                 if self.quit.is_set():
                     return
         finally:
             self.tasks.end("wrl")
-        config.save_json("wrl-pull.json", {"until": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began - 7 * 86400))})
-        self._needs = None
+        config.save_json("wrl-pull.json", {"until": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began - 7 * 86400)), "full": old.get("full", 0) if last else began, "at": began})
+        self._needs, self._wrl_read, self.wrl_msg = None, began, ""
         if added:
             self.log(f"Added {added} contact{'s' if added != 1 else ''} from your WRL logbook.", "good")
-        return {"seen": seen, "added": added}
+        if fixed:
+            self.log(f"Corrected {', '.join(fixed[:5])}{f' and {len(fixed) - 5} more' if len(fixed) > 5 else ''} to match your WRL logbook.", "good")
+        return {"seen": seen, "added": added, "corrected": len(fixed)}
 
     # -- shutdown
     def stop_all(self):
@@ -657,7 +694,7 @@ class Station(Digital, Morse, Mail, Hunt, Finish):
 
     def snapshot(self):
         self.last_poll = time.monotonic()
-        q = self.qso
+        q, n = self.qso, self.book.tally()
         return {**self.digital_snapshot(), "tasks": self.tasks.list(), "controls": self.controls,
                 "reading": self.reading, "settled": len(self.needs()["call"]) >= 25, "fin": self.fin, "recovered": self.session.recovered, "saved_radio": bool(self.session.ready),
                 "resume": self._resume_line, "hunt": self.hunting, "logged": self.logged, "clock": self.clock, "recording": self.rx.alive(),
@@ -666,4 +703,5 @@ class Station(Digital, Morse, Mail, Hunt, Finish):
                 "tx_error": self.tx_error, "level": round(self.rx.level_db), "wl": self.wl_state,
                 "qso": {"state": q.state, "dx": q.dx, "next": q.message() if self.tx_on else "", "sent": q.sent, "rcvd": q.rcvd},
                 "gen": f"{self.setups}.{self.radio.generation}", "has": self.radio.caps, "rig": self.radio.name, "manual": self.radio.manual, "dial_ok": self.radio.dial_ok, "can_off": self.radio.can_off, "no_winlink": self.no_winlink, "sim": self.fixed,
-                "cfg": self.cfg, "wrl_key": bool(config.wrl_key()), "wrl_msg": self.wrl_msg, "now": self.now()}
+                "cfg": self.cfg, "wrl_key": bool(config.wrl_key()), "wrl_msg": self.wrl_msg, "now": self.now(),
+                "wrl": {"waiting": n.get("pending", 0) + n.get("edited", 0), "refused": n.get("failed", 0), "there": n.get("sent", 0), "imported": n.get("imported", 0), "lacking": n["lacking"], "read": self._wrl_read}, "log_rev": self.book.rev}

@@ -36,6 +36,16 @@ and job pages are only filled in from a binder laid out like the YARES one.
 
 If a helper program is missing, only its part is off. Settings, Open Setup, Extras lists them.
 
+## The log
+- FT8, FT4 and JT9 contacts log themselves. For the rest, type a callsign at the top of the Log page and press Enter. The frequency and mode follow
+  your radio, and it shows who they are and whether you've worked them before.
+- **From a park:** set your park under Contest and park. Grayline counts toward the 10 contacts an activation needs and saves one file for each park
+  and UTC day, named the way [Parks on the Air](https://docs.pota.app) asks. You upload it on their site.
+- **World Radio League:** save your key in Settings, and each contact goes there a few seconds after you log it, with its name, state, grid and parks.
+  Changes go both ways: an edit here is made there too, and a contact or correction made there comes back here. When it refuses one, the log says why
+  and sends it again once you've fixed it.
+- Names come from the public US and Canadian license records. They are remembered for 90 days, so they also work without internet.
+
 ## Transmitting
 - Nothing transmits until you press something that says so. **Stop** and the Esc key always end it, on every page.
 - Grayline keeps to your license's US segments and the bands you chose. Elsewhere it knows only the widest band edges for your region, so you must
@@ -56,6 +66,7 @@ lookups, Winlink, weather, and World Radio League or a DX cluster if you turn th
 
 ## For developers
 `python3 -m ham891 --sim` runs with the pretend radio. `python3 -m pytest tests` runs the tests; `tests/e2e_*.py` use real decoders and sound loops.
+Nothing in the tests talks to World Radio League: `tests/fake_wrl.py` stands in for it and refuses what its API document says it refuses.
 The Windows installer also carries these programs, unchanged, each under its own license: [Hamlib](https://github.com/Hamlib/Hamlib/tree/4.7.2),
 [Pat](https://github.com/la5nta/pat/tree/v1.1.0), [ardopcf](https://github.com/pflarue/ardop/tree/1.0.4.1.3) and
 [Poppler](https://github.com/oschwartz10612/poppler-windows/tree/v26.09.0-0). The links lead to their source code.

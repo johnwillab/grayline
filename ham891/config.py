@@ -27,7 +27,7 @@ BEFORE_SETUP = {"setup": 1, "first_station": True, "toured": ["hf", "field"], "l
                         "in": "plughw:CARD=Device,DEV=0", "out": "plughw:CARD=Device,DEV=0", "mixer": 17}}
 LIMITS = {"power_digital": (1, 100), "power_voice": (1, 1500), "audio_db": (-25.0, -1.0), "ft8_tone": (300, 2600),
           "cw_wpm": (5, 40), "poll_minutes": (0, 720)}
-TEXTS = {"name": 40, "qth": 60, "signature": 500, "cluster_host": 80, "watch": 300}
+TEXTS = {"name": 40, "qth": 60, "signature": 500, "watch": 300}
 CHOICES = {"theme": ("auto", "light", "dark"), "units": ("mi", "km")}
 
 
@@ -141,6 +141,11 @@ def update(cfg, changes):
             if str(v).strip() and not re.fullmatch(r"[A-Za-z]{2}", str(v).strip()):
                 raise ValueError("Write your state as two letters.")
             cfg[k] = v.strip().upper()
+        elif k == "cluster_host":
+            v = str(v).strip() or DEFAULTS[k]
+            if not re.fullmatch(r"[\w.-]{1,70}(:\d{1,5})?", v):
+                raise ValueError("Write the address like dxc.nc7j.com:7373.")
+            cfg[k] = v
         elif k in TEXTS:
             cfg[k] = str(v)[:TEXTS[k]]
         elif k in CHOICES and v in CHOICES[k]:

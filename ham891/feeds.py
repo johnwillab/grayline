@@ -11,6 +11,10 @@ from .online import _json, _open
 _cache, _lock = {}, threading.Lock()
 
 
+class NotFound(ValueError):
+    """The site answered, and it doesn't know this one."""
+
+
 def cached(key, seconds, f):
     """The last good answer is kept when a site is down."""
     with _lock:
@@ -74,10 +78,12 @@ def park(ref, base="https://api.pota.app"):
         raise ValueError("A park number looks like US-1234.")
     def go():
         p = _json(f"{base}/park/{ref}") or {}
-        return {"ref": ref, "name": f"{p.get('name', '')} {p.get('parktypeDesc', '')}".strip(), "where": p.get("locationName", ""), "grid": p.get("grid6", "")}
+        loc = p.get("locationDesc") or ""                     # a trail across several states says nothing about where on it someone is
+        return {"ref": ref, "name": f"{p.get('name', '')} {p.get('parktypeDesc', '')}".strip(), "where": p.get("locationName", ""),
+                "grid": "" if "," in loc else p.get("grid6") or "", "state": loc[3:] if re.fullmatch(r"(US|CA)-[A-Z]{2}", loc) else ""}
     c = cached("park" + ref, 86400, go)
     if not c["v"] or not c["v"]["name"]:
-        raise ValueError("That park wasn't found." if not c["error"] else "The parks site isn't reachable right now.")
+        raise ValueError("The parks site isn't reachable right now.") if c["error"] else NotFound("That park wasn't found.")
     return c["v"]
 
 

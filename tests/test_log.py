@@ -61,7 +61,7 @@ def test_wrl_unknown_park_keeps_the_contact(server, tmp_path):
 
 def test_wrl_update_and_delete(server, tmp_path):
     got, reply, url = server; b = Logbook(tmp_path / "l.db"); b.add(**Q); q = b.pending()[0]
-    online.wrl_update("K", "abc", q, "W1AW", "FN31", url); online.wrl_delete("K", "abc", url)
+    online.wrl_update("K", "abc", q, url); online.wrl_delete("K", "abc", url)
     assert not set(got[0][2]) - set(spec("ContactUpdate")["fields"]) and got[0][0] == got[1][0] == "/v1/contacts/abc"
 
 
@@ -71,7 +71,7 @@ def test_wrl_read_back(server, tmp_path):
     far = {**c, "id": "2", "call": "w1aw", "gridsquare": "FN31pr", "state": "CT", "theirActivities": [{"type": "POTA", "ref": "US-0001"}]}
     reply[:] = [200, {"data": [c, far], "meta": {"nextCursor": None}}, {}]
     rows = [x for p in online.wrl_pages("K", base=url, pause=0) for x in p]
-    assert b.merge_wrl(rows) == 1 and b.merge_wrl(rows) == 0 and not b.pending() and b.one(i)["wrl_id"] == "1"
+    assert b.merge_wrl(rows) == (1, []) and b.merge_wrl(rows) == (0, []) and b.one(i)["wrl_id"] == "1" and b.one(i)["changed"] == "grid,park,power,rst_sent,rst_rcvd"       # what WRL lacks is still to go
     assert b.search("W1AW")[0]["park"] == "US-0001" and len(b.recent()) == 2
 
 

@@ -1,6 +1,6 @@
 // The cover picture: Earth from orbit as it is lit right now, turned so the gray line, the edge between day and night, is always in view.
 // Real coastlines, sun position and city positions. The clouds are made up.
-import {sunAt} from '/core.js';
+import {sunAt, breather} from '/core.js';
 const W = 1600, H = 420, CX = 905, CY = 742, R = 690, r = Math.PI / 180;
 const mix = (a, b, t) => a + (b - a) * t, mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)], clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, step = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const hash = (x, y) => { let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
@@ -19,16 +19,17 @@ const isLand = (lat, lon) => { const u = ((lon + 180) / 360 * MW + MW) % MW - .5
 // Where to look from: halfway between home and the nearest gray line at home's latitude, so both are in the picture.
 export function view(home, date) { const s = sunAt(date), h0 = Math.acos(clamp(-Math.tan(home[0] * r) * Math.tan(s.lat * r), -1, 1)) / r, off = (home[1] - s.lon + 540) % 360 - 180, edge = off < 0 ? -h0 : h0; return {s, lon: home[1] + clamp((edge - off) * .5, -48, 48), lat: 4}; }
 
-export async function orbit(canvas, home, date) {
-  await land(); const {s, lon, lat} = view(home, date); canvas.width = W; canvas.height = H; const x = canvas.getContext('2d'), sl = Math.sin(lat * r), cl = Math.cos(lat * r);
+// k is the size to paint at, 1 for all 1600 by 420 points. It pauses often, so the page never stops answering.
+export async function orbit(canvas, home, date, k = 1) {
+  await land(); const {s, lon, lat} = view(home, date), w = canvas.width = Math.round(W * k), hh = canvas.height = Math.round(H * k), rest = breather(), x = canvas.getContext('2d', {willReadFrequently: true}), sl = Math.sin(lat * r), cl = Math.cos(lat * r);
   const put = (la, lo) => { const d = (lo - lon) * r, a = Math.cos(la * r), X = a * Math.sin(d), Y = cl * Math.sin(la * r) - sl * a * Math.cos(d), Z = sl * Math.sin(la * r) + cl * a * Math.cos(d); return [X, Y, Z]; };
   const sun = put(s.lat, s.lon);
-  x.fillStyle = '#04070f'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#04070f'; x.fillRect(0, 0, w, hh); x.setTransform(w / W, 0, 0, hh / H, 0, 0);
   for (let i = 0; i < 620; i++) { const a = hash(i, 1) * W, b = hash(i, 2) * H, m = hash(i, 3) ** 5; x.fillStyle = `rgba(${mix(200, 255, hash(i, 4))},225,${mix(255, 205, hash(i, 4))},${.16 + m * .8})`; x.beginPath(); x.arc(a, b, .5 + m * 1.1, 0, 7); x.fill(); }
-  const im = x.getImageData(0, 0, W, H), P = im.data;
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const X = (i + .5 - CX) / R, Y = (CY - j - .5) / R, q = X * X + Y * Y, o = (j * W + i) * 4;
+  const im = x.getImageData(0, 0, w, hh), P = im.data;
+  for (let j = 0; j < hh; j++) { const p = rest(); if (p) await p; for (let i = 0; i < w; i++) { const X = ((i + .5) * W / w - CX) / R, Y = (CY - (j + .5) * H / hh) / R, q = X * X + Y * Y, o = (j * w + i) * 4;
     if (q > 1.13) continue; const rad = Math.sqrt(q);
-    if (rad >= 1) { const lit = (X * sun[0] + Y * sun[1]) / rad, day = step(-.22, .35, lit), dusk = Math.exp(-(((lit + .04) / .13) ** 2)), f = Math.exp(-(rad - 1) * 62) * (.1 + .95 * day) + Math.exp(-(rad - 1) * 24) * .22 * day, c = mix3([92, 164, 255], [255, 150, 86], dusk * .75); for (let k = 0; k < 3; k++) P[o + k] = Math.min(255, P[o + k] + c[k] * f); continue; }
+    if (rad > 1 - 1 / R / k) { const lit = (X * sun[0] + Y * sun[1]) / rad, day = step(-.22, .35, lit), dusk = Math.exp(-(((lit + .04) / .13) ** 2)), high = Math.max(0, rad - 1), f = Math.exp(-high * 62) * (.1 + .95 * day) + Math.exp(-high * 24) * .22 * day, c = mix3([92, 164, 255], [255, 150, 86], dusk * .75); for (let k = 0; k < 3; k++) P[o + k] = Math.min(255, P[o + k] + c[k] * f); if (rad >= 1) continue; }
     const Z = Math.sqrt(1 - q), up = Y * cl + Z * sl, fwd = Z * cl - Y * sl, la = Math.asin(clamp(up, -1, 1)) / r, lo = lon + Math.atan2(X, fwd) / r, L = (lo + 540) % 360 - 180;
     const c0 = Math.cos(la * r), wx = c0 * Math.cos(L * r), wy = c0 * Math.sin(L * r), wz = up, n = fbm(wx * 9, wy * 9, wz * 9, 4), g = step(.35, .65, isLand(la + (n - .47) * .7, L));
     // ground
@@ -42,8 +43,8 @@ export async function orbit(canvas, home, date) {
     for (let k = 0; k < 3; k++) c[k] += [255, 232, 190][k] * spec * .55;
     const night = 1 - day, nb = mix3(mix3([5, 11, 25], [15, 24, 40], g), [30, 40, 60], cloud * .5); for (let k = 0; k < 3; k++) c[k] += nb[k] * night;
     // air, thicker toward the edge
-    const rim = (1 - Z) ** 3.2, air = mix3([96, 164, 250], [255, 158, 98], dusk * .6), e = rim * (.09 + .85 * step(-.18, .3, lit)); const edge = clamp((1 - rad) * R);
-    for (let k = 0; k < 3; k++) P[o + k] = mix(P[o + k], clamp(mix(c[k], air[k], e), 0, 255), edge || .5); }
+    const rim = (1 - Z) ** 3.2, air = mix3([96, 164, 250], [255, 158, 98], dusk * .6), e = rim * (.09 + .85 * step(-.18, .3, lit)); const edge = clamp((1 - rad) * R * k);
+    for (let k = 0; k < 3; k++) P[o + k] = mix(P[o + k], clamp(mix(c[k], air[k], e), 0, 255), edge || .5); } }
   x.putImageData(im, 0, 0);
   // City lights: a cluster of small lights for each, fading in as the sun goes down there.
   x.globalCompositeOperation = 'lighter';

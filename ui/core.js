@@ -35,6 +35,12 @@ export const daylight = () => A.home ? sunAlt(...A.home) > 5 : true;
 export const bestBand = (from = Object.keys(A.dials?.FT8 || {})) => (daylight() ? DAY : NIGHT).find(b => from.includes(b)) || from[0] || '';
 export function dlg(title, body, wide) { const d = $('dlg'); d.className = wide ? 'wide' : ''; d.replaceChildren(h('div.stack', {}, h('div.row.between', {}, h('h2', {}, title), btn('Close', () => d.close())), body)); if (!d.open) d.showModal(); return d; }
 export function ask(title, text, yes, f) { dlg(title, h('div.stack', {}, h('p', {}, text), h('div.row', {}, btn(yes, () => { $('dlg').close(); f(); }, 'go')))); }
+// What the log calls the mode in use. Blank when only you can know, as with a data mode that another program runs.
+export const logMode = (m = S.mode || '') => S.activity === 'ft8' ? S.slot_mode : S.activity === 'text' ? S.txt.mode : S.activity === 'cw' ? 'CW' : /SB$/.test(m) ? 'SSB' : (/^(CW|RTTY|FM|AM)/.exec(m) || [''])[0];
+export const isVoice = m => /^(SSB|USB|LSB|AM|FM)\b/i.test(m), report = m => isVoice(m) ? '59' : !m || /^(FT|JT|JS|Q65|MSK|FST)/i.test(m) ? '' : '599'; // the usual report, where there is one
+// For long work: call it often. When it returns something, wait for that, and the page can answer clicks in between.
+const later = [], line = new MessageChannel; line.port1.onmessage = () => later.shift()?.();
+export function breather(ms = 8) { let t = performance.now(); return () => performance.now() - t < ms ? null : new Promise(r => { later.push(() => { t = performance.now(); r(); }); line.port2.postMessage(0); }); }
 export const hz = f => (f / 1e6).toFixed(4); // Takes a distance in km, or a station. Without a real grid it says "about".
 export const dist = o => { const km = o != null && typeof o === 'object' ? o.km : o; return km == null ? '' : (o.exact === false ? 'about ' : '') + (S.cfg.units === 'km' ? `${km.toLocaleString()} km` : `${Math.round(km * .6214).toLocaleString()} mi`); };
 export function toGrid(lat, lon, n = 6) { lon = Math.min(359.999999, Math.max(0, lon + 180)); lat = Math.min(179.999999, Math.max(0, lat + 90)); const L = v => String.fromCharCode(65 + Math.floor(v)); return (L(lon / 20) + L(lat / 10) + Math.floor(lon % 20 / 2) + Math.floor(lat % 10) + L(lon % 2 * 12).toLowerCase() + L(lat % 1 * 24).toLowerCase() + Math.floor(lon * 12 % 1 * 10) + Math.floor(lat * 24 % 1 * 10)).slice(0, n); }
