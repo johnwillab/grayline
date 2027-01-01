@@ -84,6 +84,8 @@ class Station(Digital, Morse, Mail, Hunt, Finish):
         """New answers from Setup. The old radio is put back the way it was and let go of first."""
         self._need_idle()
         new, old = changes["rig"], self.cfg["rig"]
+        if not new["mixer"] and new["out"] == old["out"]:
+            new["mixer"] = old["mixer"]                 # the level worked out for this sound interface; without it the radio is overdriven
         swap = not self.fixed and (new != old or not self.cfg["setup"])
         if swap:
             if self.reading:

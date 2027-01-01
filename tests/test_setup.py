@@ -86,3 +86,10 @@ def test_nothing_chosen_never_keys(st):
 
 def test_finding_things_never_fails():
     assert isinstance(detect.ports(), list) and set(detect.sounds()) >= {"in", "out"} and isinstance(tools.engines(), (dict, list))
+
+
+def test_setup_keeps_the_sound_level_worked_out_for_this_interface(st):
+    a = config.check_setup(json.loads(json.dumps(NEW))); a["rig"]["mixer"] = 17; st.setup_save(a)
+    b = config.check_setup(json.loads(json.dumps(NEW))); assert b["rig"]["mixer"] == 0
+    st.setup_save(b); assert st.cfg["rig"]["mixer"] == 17
+    c = config.check_setup(json.loads(json.dumps(NEW))); c["rig"]["out"] = "another"; st.setup_save(c); assert st.cfg["rig"]["mixer"] == 0
