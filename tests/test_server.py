@@ -70,3 +70,10 @@ def test_parts_that_are_off_stop_running(app, monkeypatch):
     st, s, call = app
     assert call("/api/f/state")[1]["mesh"] is False
     c, r = call("/api/f/mesh_send", {"conv": "c0", "text": "x"}); assert c == 400 and "Connect a Meshtastic device" in r["error"]
+
+
+def test_controls_chosen_for_the_top_bar_are_kept_for_each_kind_of_operating(app):
+    st, s, call = app
+    assert call("/api/settings", {"changes": {"bar": {"winlink": ["power"], "ssb": ["power", "dnr"], "junk": ["x"], "cw": "no"}}})[0] == 200
+    assert st.cfg["bar"] == {"winlink": ["power"], "ssb": ["power", "dnr"]} and config.load()["bar"] == st.cfg["bar"]
+    assert call("/api/settings", {"changes": {"power_digital": 999}})[0] == 200 and st.cfg["power_digital"] == st.cfg["digital_top"]

@@ -5,6 +5,7 @@ const HF = [
   [null, 'A two-minute tour', () => `Grayline shows what your radio is doing and does the hard parts of each mode for you. Nothing in this tour transmits.${S.radio ? '' : ' Your radio isn\'t connected right now, so some readings are empty.'}`, 'Station'],
   ['#stop', 'Stop is always here', () => 'This ends any transmission right away. The Esc key does the same, on every page.'],
   ['.tune', 'Your frequency', () => S.manual ? 'This is where your radio should be. When it changes, turn the dial to match and press I\'ve set it.' : 'Scroll on a digit to tune, or click its top or bottom half. The line below shows the mode and power.'],
+  ['#quick:not([hidden])', 'Radio controls', () => 'Power and the other controls you need for what you\'re doing. The list changes between Winlink, digital and voice. Choose controls lets you pick what each one shows.'],
   ['#lamp', 'On the air or not', () => 'Green means receiving. It turns coral and says On the air whenever you transmit.'],
   ['#dial', 'The band', () => S.cfg.license === 'none' ? 'Each mark is a station someone has reported. Click one to listen to it.' : 'The colored bars are where your license lets you send. Grayline won\'t transmit outside them. Each mark is a station: click one to tune to it.'],
   ['#nav', 'The pages', () => 'The Log keeps every contact. Every setting for both sides is in Settings, where you can also turn off parts you don\'t use.'],

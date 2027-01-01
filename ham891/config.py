@@ -20,7 +20,7 @@ DEFAULTS = {"mycall": "", "grid": "", "setup": 0, "first_station": False, "toure
             "cluster_host": "dxc.nc7j.com:7373", "rbn": False, "macros": None, "favourites": [], "notify": True,
             "marks": [], "recent_forms": [], "watch": "",
             "my_park": "", "fill_log": True, "alert_country": True, "alert_state": False, "wwff": True, "wrl_logbook": "", "keys": {}, "quick": None, "home": "Station", "cover": "live", "size": 100, "wrl_pull": True, "known": {}, "state": "",
-            "contest": {"name": "", "send": "", "serial": False, "next": 1}, "nets": [], "off": []}
+            "contest": {"name": "", "send": "", "serial": False, "next": 1}, "nets": [], "off": [], "bar": {}}
 # Parts a person can turn off. Everything starts on, so a new part shows up for people who already use Grayline.
 FEATURES = ("hf", "ft8", "text", "morse", "pictures", "wspr", "winlink", "spots", "tools", "aprs", "nets", "deploy", "binder", "mesh")
 # Settings saved before there was a Setup page came from one station: an FT-891 with a separate sound interface.
@@ -174,6 +174,8 @@ def update(cfg, changes):
             cfg[k] = [x for x in ("hf", "field") if x in v]
         elif k == "keys" and isinstance(v, dict):
             cfg[k] = {str(a)[:20]: str(b)[:24] for a, b in list(v.items())[:80]}
+        elif k == "bar" and isinstance(v, dict):              # which radio controls show at the top for each kind of operating
+            cfg[k] = {n: [str(x)[:20] for x in v[n][:30]] for n in ("winlink", "digital", "morse", "ssb", "cw", "fm", "am") if isinstance(v.get(n), list)}
         elif k == "quick" and isinstance(v, list):
             cfg[k] = [str(x)[:20] for x in v[:30]]
         elif k == "home" and v in ("Station", "Digital", "Winlink", "Radio", "Spots", "Log", "Tools", "Settings"):
