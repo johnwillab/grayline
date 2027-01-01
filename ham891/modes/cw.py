@@ -4,7 +4,7 @@ import re
 
 import numpy as np
 
-from .dsp import RX, TX, Mixer, pcm
+from .dsp import RX, TX, Mixer, lowpass, pcm
 
 CODE = {"A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.", "G": "--.", "H": "....", "I": "..",
         "J": ".---", "K": "-.-", "L": ".-..", "M": "--", "N": "-.", "O": "---", "P": ".--.", "Q": "--.-", "R": ".-.",
@@ -91,7 +91,7 @@ def transmit(text, f0, wpm=18, level_db=-1.0, fist=None):
 
 DEC = 48
 RATE = RX / DEC                                              # 250 envelope samples a second
-DOTS = 1.2 / np.geomspace(9, 42, 20) * RATE                  # dot lengths to try, in samples
+DOTS = 1.2 / np.geomspace(7.5, 42, 22) * RATE                  # dot lengths to try, in samples
 
 
 def _smooth(e, n):
@@ -121,15 +121,38 @@ def _runs(on):
     return on[a], b - a
 
 
-def _key(e, dot, floor):
+def _steady(z):
+    """Turn the signal so its tone sits still, which lets a slow sender be filtered far more narrowly than a fast one."""
+    tail = z[-int(20 * RATE):]
+    if len(tail) < RATE:
+        return z
+    n = 8192
+    f, hz = np.abs(np.fft.fft(tail * np.hanning(len(tail)), n)), np.fft.fftfreq(n, 1 / RATE)
+    f[np.abs(hz) > 12] = 0
+    return z * np.exp(-2j * np.pi * hz[int(f.argmax())] / RATE * np.arange(len(z)))
+
+
+_h = lowpass(45, RX, int(3.2 * RX / 45) | 1)
+_rho = np.array([(_h[k * DEC:] * _h[:len(_h) - k * DEC]).sum() for k in range(len(_h) // DEC)]) / (_h ** 2).sum()
+
+
+def _quieter(n):
+    """How much averaging n samples lowers the noise, as a ratio of amplitudes."""
+    n = max(1, int(round(n)))
+    k = np.arange(1, min(n, len(_rho)))
+    return float(np.sqrt(max(1 / n ** 2, (n + 2 * ((n - k) * _rho[k]).sum()) / n ** 2)))
+
+
+def _key(z, dot, floor):
     """Which samples are key-down for this dot length, with clicks and pinholes removed."""
-    s = _smooth(e, 0.6 * dot)
+    s = np.abs(_smooth(z, 0.6 * dot))
+    hiss = 1.9 * floor * _quieter(0.6 * dot)                 # what plain noise averages after that
     win = int(max(1.6 * RATE, 22 * dot))
     top, lo = _follow(s, win, 88, 12)
     top = np.maximum(top, 0.12 * np.percentile(s, 95))
     lo = np.minimum(np.maximum(lo, floor * 0.7), top)
-    mid = np.maximum(lo + (top - lo) * 0.5, 2.3 * floor)     # plain noise averages 1.9 floors and peaks near 3
-    on = (s > mid) & (top > 3.4 * floor)
+    mid = np.maximum(lo + (top - lo) * 0.5, 1.9 * hiss)
+    on = (s > mid) & (top > 2.6 * hiss)
     st, n = _runs(on)
     for small in (0.3 * dot, 0.42 * dot):                    # drop the shortest first
         keep = n >= small
@@ -158,11 +181,46 @@ def _fit(st, n, dot):
     return cost, dot * float(np.median(units))
 
 
-def decode(env, floor, dot=None):
-    """Read a stretch of envelope. Returns text, dot length, and how well it fits (0 to 1)."""
-    if len(env) < RATE * 0.3:
-        return "", dot or 1.2 / 18 * RATE, 0.0
+def _split(v, lo, hi):
+    """Where short ends and long begins among these lengths, if they fall into two clear groups between lo and hi."""
+    v = np.sort(np.log(v))
     best = None
+    for i in range(1, len(v)):
+        a, b = v[:i], v[i:]
+        cut = (a[-1] + b[0]) / 2
+        if np.log(lo) <= cut <= np.log(hi) and b.mean() - a.mean() > np.log(1.7):
+            c = ((a - a.mean()) ** 2).sum() + ((b - b.mean()) ** 2).sum()
+            if best is None or c < best[0]:
+                best = (c, float(np.exp(cut)))
+    return best and best[1]
+
+
+def _word_gap(gaps):
+    """How long a gap has to be, in dots, to end a word. People stretch the gaps between letters, some to three times the textbook.
+
+    The gaps are sorted into two groups. Words average more than two letters, so most of the gaps must be inside words."""
+    g = np.sort(gaps[gaps > 1.95])
+    if len(g) < 5:
+        return 4.6 if not len(g) or g[0] < 5 else 1.5 * float(np.median(g))
+    v, best = np.log(np.minimum(g, 30)), None
+    for i in range(int(np.ceil(0.55 * len(v))), len(v) + 1):
+        a, b = v[:i], v[i:]
+        if len(b) and b.mean() - a.mean() < np.log(1.45):
+            continue
+        # the spread within the groups, plus a nudge towards ordinary spacing and against cutting through a cluster
+        cost = ((a - a.mean()) ** 2).sum() + (((b - b.mean()) ** 2).sum() * 0.5 if len(b) else 0.0) + 0.03 * len(v) * abs(a.mean() - np.log(3.2))
+        if len(b):
+            cost += 0.02 * len(v) * max(0.0, 1 - (b[0] - a[-1]) / 0.25)
+        if best is None or cost < best[0]:
+            best = (cost, float(np.exp((a[-1] + b[0]) / 2)) if len(b) else float(np.exp(a[-1])) * 1.3)
+    return max(4.0, best[1])
+
+
+def decode(env, floor, dot=None):
+    """Read a stretch of signal. Returns text, dot length, how well it fits (0 to 1), and the gap between words in dots."""
+    if len(env) < RATE * 0.3:
+        return "", dot or 1.2 / 18 * RATE, 0.0, 4.6
+    env, best = _steady(env), None
     for d in (DOTS if dot is None else dot * np.array([0.82, 0.91, 1.0, 1.1, 1.21])):
         st, n = _key(env, d, floor)
         c, better = _fit(st, n, d)
@@ -173,15 +231,14 @@ def decode(env, floor, dot=None):
     st, n = _key(env, d, floor)
     marks = n[st]
     if len(marks) < 2:
-        return "", d, 0.0
+        return "", d, 0.0, 4.6
     gaps = n[1:-1][~st[1:-1]] / d
-    letter = gaps[(gaps > 2) & (gaps < 9)]                   # people stretch these: learn how much
-    typical = float(np.median(letter[letter < 5])) if (letter < 5).sum() >= 4 else 3.0
-    word = max(4.6, min(6.5, typical * 1.6))
+    word = _word_gap(gaps)
+    dash = (_split(marks / d, 1.5, 2.3) if len(marks) >= 6 else None) or 1.9
     out, cur, k = [], "", 0
     for on, r in zip(st, n):
         if on:
-            cur += "-" if r > 1.9 * d else "."
+            cur += "-" if r > dash * d else "."
             continue
         if r > 1.95 * d and cur:
             out.append(BACK.get(cur, "*"))
@@ -190,7 +247,7 @@ def decode(env, floor, dot=None):
             out.append(" ")
     if cur:
         out.append(BACK.get(cur, "*"))
-    return " ".join("".join(out).split()), d, max(0.0, 1 - cost * 1.6)
+    return " ".join("".join(out).split()), d, max(0.0, 1 - cost * 1.6), word
 
 
 class Signal:
@@ -199,7 +256,8 @@ class Signal:
     def __init__(self, tone, n):
         self.id, self.tone = n, float(tone)
         self.mix = Mixer(tone, 45, DEC)
-        self.env = np.zeros(0)
+        self.env = np.zeros(0, complex)                      # the signal moved to zero, at RATE
+        self.known = False                                   # has sent something that was certainly Morse
         self.start = 0                                       # sample number of env[0], at RATE
         self.floor, self.dot, self.text, self.fit, self.snr = 0.0, None, "", 0.0, 0.0
         self.last = 0                                        # end of the last mark
@@ -241,7 +299,7 @@ class Reader:
                 self.frames.append(np.abs(np.fft.rfft(self.ring[i:i + 2048] * np.hanning(2048))) / 32768 / 512)
         del self.frames[:-140]
         for s in self.sig:
-            s.env = np.concatenate([s.env, np.abs(s.mix.feed(x))])
+            s.env = np.concatenate([s.env, s.mix.feed(x)])
         if self.now - self._looked >= 1.0:
             self._looked = self.now
             self._look()
@@ -275,32 +333,33 @@ class Reader:
             s = Signal(tone, self.n)
             s.peak = loud[k]
             s.start = int((self.count - len(self.ring)) / DEC)
-            s.env = np.abs(s.mix.feed(self.ring))            # go back for the beginning
+            s.env = s.mix.feed(self.ring)            # go back for the beginning
             s.last = s.start
             self.sig.append(s)
 
     def _over(self, s):
         """Bring one signal's text up to date. An over ends when it goes quiet."""
-        floor = self.noise * 0.95
-        s.floor = float(np.clip(np.percentile(s.env[-int(RATE * 12):], 20), floor * 0.5, floor * 2.5)) if len(s.env) else floor
-        if s.t0 is None and len(s.env) and s.env.max() < 2 * s.floor:      # nothing here to read
-            text, d, fit = "", s.dot or DOTS[10], 0.0
+        floor, loud = self.noise * 0.95, np.abs(s.env)
+        s.floor = float(np.clip(np.percentile(loud[-int(RATE * 12):], 20), floor * 0.5, floor * 2.5)) if len(s.env) else floor
+        if s.t0 is None and len(s.env) and loud.max() < 2 * s.floor:      # nothing here to read
+            text, d, fit, word = "", s.dot or DOTS[10], 0.0, 4.6
         else:
-            text, d, fit = decode(s.env, s.floor, s.dot if s.fit > 0.5 and len(s.text) > 10 else None)
-        st, n = _key(s.env, d, s.floor) if len(s.env) > 50 else (np.zeros(1, bool), np.array([len(s.env)]))
+            text, d, fit, word = decode(s.env, s.floor, s.dot if s.fit > 0.5 and len(s.text) > 10 else None)
+        st, n = _key(_steady(s.env), d, s.floor) if len(s.env) > 50 else (np.zeros(1, bool), np.array([len(s.env)]))
         ends = np.cumsum(n)
         if st.any():
             s.last = s.start + int(ends[np.flatnonzero(st)[-1]])
             first = int(ends[np.flatnonzero(st)[0]] - n[np.flatnonzero(st)[0]])
             s.t0 = (s.start + first) / RATE
-            top = float(np.percentile(s.env[max(0, first):], 88))
+            top = float(np.percentile(loud[max(0, first):], 88))
             s.snr = 20 * np.log10(max(top, 1e-9) / (s.floor * 1.1 + 1e-9))
-        s.text, s.dot, s.fit = text, d, fit = LEAD.sub("", text), d, fit
+        s.text, s.dot, s.fit = text, d, fit = tidy(LEAD.sub("", text)), d, fit
         idle = (s.end - s.last) / RATE
-        gone = max(1.4, 13 * d / RATE)
+        gone = max(1.4, 13 * d / RATE, min(3.5, 2.2 * word * d / RATE))      # wide spacing means longer pauses: don't cut in
         out = []
         if st.any() and (idle > gone or len(s.env) > self.KEEP * RATE):
-            if sane(text, fit):
+            if sane(text, fit, s.known):
+                s.known = s.known or len(text.replace(" ", "")) >= 6
                 out.append(dict(id=s.id, tone=s.tone, text=text, wpm=s.wpm, snr=s.snr, fit=fit, t0=s.t0, t1=s.last / RATE))
                 s.lost = 0
             else:
@@ -317,7 +376,7 @@ class Reader:
     def live(self):
         """What is being received right now, best first."""
         return [dict(id=s.id, tone=s.tone, text=s.text, wpm=s.wpm, snr=s.snr, idle=(s.end - s.last) / RATE)
-                for s in sorted(self.sig, key=lambda s: -s.snr) if sane(s.text, s.fit)]
+                for s in sorted(self.sig, key=lambda s: -s.snr) if sane(s.text, s.fit, s.known)]
 
     def busy(self, lo, hi, within=1.0):
         """Is anybody sending between these tones?"""
@@ -335,12 +394,49 @@ class Reader:
     def forget(self):
         """Start clean after transmitting: the sound from before and after don't join up."""
         for s in self.sig:
-            s.start, s.env, s.text, s.last, s.t0 = s.end, np.zeros(0), "", s.end, None
+            s.start, s.env, s.text, s.last, s.t0 = s.end, np.zeros(0, complex), "", s.end, None
         self.ring = self.ring[:0]
         self.frames.clear()
 
 
-def sane(text, fit):
-    """Noise decodes to a sprinkle of E, T, I and unknowns. Real sending doesn't."""
+SHORT = set("CQ DE TU TNX 73 72 5NN 599 BK SK KN R RR C K YES QRL QRL? QRZ QRZ? AGN AGN? ? PSE NO GE GM GA UR TEST EE ES OM HW HW? NAME QTH RST POTA".split())
+CALLISH = re.compile(r"(?:[A-Z]{1,2}|[0-9][A-Z])[0-9][A-Z]{1,3}")
+
+
+def tidy(text):
+    """Mend spacing where there's no doubt: CQs and DE run together, and a callsign sent with wide gaps, like K D 7 X A B."""
+    w = []
+    for x in text.split():
+        m = re.fullmatch(r"([CQ]*?)((?:CQ)+)(DE)?(C?)", x) if len(x) > 2 else None
+        if m:
+            w += [y for y in [m[1], *["CQ"] * (len(m[2]) // 2), m[3], m[4]] if y]
+            continue
+        m = re.fullmatch(r"DE([A-Z0-9]{2,})", x)
+        w += ["DE", m[1]] if m and re.match(r"[A-Z]{1,2}[0-9]", m[1]) else [x]
+    out, i = [], 0
+    while i < len(w):
+        for j in range(min(len(w), i + 7), i + 1, -1):
+            part = w[i:j]
+            end = re.fullmatch(r"(.*?)(KN)?", part[-1])      # the sign-off can stick to the last letter
+            whole = "".join(part[:-1]) + end[1]
+            if any(len(x) > 1 and x in SHORT or len(x) > 5 or CALLISH.fullmatch(x) and len(x) > 4 for x in part) or not CALLISH.fullmatch(whole) or whole.endswith("NN"):
+                continue
+            if part[-1] == "K" and (j == len(w) or w[j] in ("DE", "K")) and CALLISH.fullmatch(whole[:-1]):
+                continue                                     # that K means "go ahead"
+            out += [whole] + ([end[2]] if end[2] else [])
+            i = j
+            break
+        else:
+            out.append(w[i])
+            i += 1
+    return " ".join(out)
+
+
+def sane(text, fit, known=False):
+    """Noise decodes to a sprinkle of short letters and unknowns. Real sending doesn't.
+
+    A few letters from a signal that hasn't yet sent anything certain only count if they're words operators use."""
     t = text.replace(" ", "")
-    return len(t) >= 2 and fit > 0.35 and t.count("*") <= 0.25 * len(t) and sum(c in "ETIA*" for c in t) <= 0.7 * len(t) + 1
+    if len(t) < 2 or fit <= 0.35 or t.count("*") > 0.25 * len(t) or sum(c in "ETIA*" for c in t) > 0.7 * len(t) + known:
+        return False
+    return known or len(t) >= 6 or any(CALLISH.fullmatch(w) for w in text.split()) or all(w in SHORT for w in text.split())

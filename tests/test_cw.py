@@ -39,6 +39,37 @@ def test_sends_like_a_person_but_stays_easy_to_read():
     o = read(sound([("W1AW TU 73 DE KD7XAB SK", 700, 18, .05, 1)])); assert o[0]["text"] == "W1AW TU 73 DE KD7XAB SK"
 
 
+class Wide(cw.Exact):
+    """Hand sending as really heard on 40 m: letters 8 to 10 dots apart."""
+    def __init__(self, letter=9.0, word=16.0): self.rng, self.g = np.random.default_rng(3), {"in": 1.0, "letter": letter, "word": word}
+    def mark(self, e): return super().mark(e) * self.rng.uniform(.85, 1.15)
+    def gap(self, kind, after=""): return self.g[kind] * self.rng.uniform(.9, 1.1)
+
+
+def wide(text, wpm, amp, noise=300, **k):
+    y = cw.transmit(text, 700, wpm, fist=Wide(**k))[::4] * amp; x = np.random.default_rng(2).normal(0, noise, len(y) + 84000); x[24000:24000 + len(y)] += y
+    return x.clip(-32000, 32000).astype("<i2")
+
+
+def test_reads_callsigns_sent_with_wide_gaps_and_waits_for_the_end():
+    o = read(wide("CQ CQ DE KD7XAB KD7XAB K", 12, .05)); assert len(o) == 1, o             # one over: a long pause between words isn't the end
+    assert o[0]["text"] == "CQ CQ DE KD7XAB KD7XAB K" and morse.sender(o[0]["text"]) == "KD7XAB"
+    o = read(wide("W1AW DE KD7XAB KN", 13, .05, letter=6)); assert o[0]["text"] == "W1AW DE KD7XAB KN"
+
+
+def test_reads_a_weak_slow_cq():
+    o = read(wide("CQ CQ CQ DE KD7XAB KD7XAB K", 10, .012, letter=4, word=8)); assert any(morse.sender(v["text"]) == "KD7XAB" and "CQ" in v["text"].split() for v in o), o
+
+
+@pytest.mark.parametrize("raw,mended", [("K D 7 X A B", "KD7XAB"), ("KD 7 XABKN", "KD7XAB KN"), ("DEW1 AW K", "DE W1AW K"), ("CQCQ DE W1AW W1AW K", "CQ CQ DE W1AW W1AW K"), ("W1 A W K DE KD 7 XAB", "W1AW K DE KD7XAB"),
+    ("KD7XAB K 5NN CT", "KD7XAB K 5NN CT"), ("TU UR 5 NN MT", "TU UR 5 NN MT"), ("KD7XAB DE W1AW UR 579 579 NAME HAL K", "KD7XAB DE W1AW UR 579 579 NAME HAL K"), ("CQ DE W1AW/7 K", "CQ DE W1AW/7 K")])
+def test_mends_spacing_only_where_it_is_certain(raw, mended): assert cw.tidy(raw) == mended
+
+
+def test_scraps_from_an_unknown_signal_are_not_shown():
+    assert not any(cw.sane(t, .6) for t in ("EE EF", "B E", "TT", "ET", "E T E", "N EWT")) and all(cw.sane(t, .6) for t in ("TU 73", "AGN?", "K1ABC", "R R C")) and cw.sane("HW CT", .6, known=True)
+
+
 def test_noise_and_a_carrier_read_as_nothing_with_a_callsign():
     x = sound([], 400, 40).astype(float) + 900 * np.sin(2 * np.pi * 1000 * np.arange(480000) / 12000)
     assert not [o for o in read(x.astype("<i2")) if morse.calls_in(o["text"])]
