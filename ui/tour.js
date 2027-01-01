@@ -1,5 +1,5 @@
 // The tutorial: one short card at a time, pointing at the real thing. It never presses anything for you.
-import {S, $, h, btn, keep, bestBand, meters} from '/core.js';
+import {S, $, h, btn, keep, bestBand, meters} from '/core.js'; import {on, fieldOn, shown} from '/features.js';
 const show = p => dispatchEvent(new CustomEvent('goto', {detail: [p]})), nav = n => document.querySelector(`#nav [data-n="${n}"]`), main = q => () => $('main').querySelector(q);
 const HF = [
   [null, 'A two-minute tour', () => `Grayline shows what your radio is doing and does the hard parts of each mode for you. Nothing in this tour transmits.${S.radio ? '' : ' Your radio isn\'t connected right now, so some readings are empty.'}`, 'Station'],
@@ -7,20 +7,21 @@ const HF = [
   ['.tune', 'Your frequency', () => S.manual ? 'This is where your radio should be. When it changes, turn the dial to match and press I\'ve set it.' : 'Scroll on a digit to tune, or click its top or bottom half. The line below shows the mode and power.'],
   ['#lamp', 'On the air or not', () => 'Green means receiving. It turns coral and says On the air whenever you transmit.'],
   ['#dial', 'The band', () => S.cfg.license === 'none' ? 'Each mark is a station someone has reported. Click one to listen to it.' : 'The colored bars are where your license lets you send. Grayline won\'t transmit outside them. Each mark is a station: click one to tune to it.'],
-  ['#nav', 'The pages', () => 'Digital is for contacts by keyboard and Morse. Winlink is email by radio. Spots shows who is on now, and the Log keeps every contact.'],
-  [main('.big'), 'The gold button', () => `Gold is always the main thing to do on a page. This one listens to FT8${bestBand() ? ` on ${meters(bestBand())}` : ''}, the easiest place to start. Listening never transmits.`, 'Station'],
-  ['#ptabs', 'Making a contact', () => 'On the Digital page, press Start on a band, wait about 15 seconds, then click someone who is calling CQ. Grayline trades the reports and logs it. The tabs here switch to keyboard, pictures and Morse.', 'Digital'],
+  ['#nav', 'The pages', () => 'The Log keeps every contact. Every setting for both sides is in Settings, where you can also turn off parts you don\'t use.'],
+  [main('.big'), 'The gold button', () => `Gold is always the main thing to do on a page. This one listens to FT8${bestBand() ? ` on ${meters(bestBand())}` : ''}, the easiest place to start. Listening never transmits.`, 'Station', 'ft8'],
+  ['#ptabs', 'Making a contact', () => 'On the Digital page, press Start on a band, wait about 15 seconds, then click someone who is calling CQ. Grayline trades the reports and logs it. The tabs here switch to the other modes.', 'Digital', 'ft8'],
   [main('.scroll'), 'People on the air', () => 'Tune in opens a panel for that person with everything you need: their distance, what to say and a log button.', 'Spots'],
   ['#foot', 'What it\'s doing', () => 'Anything in progress shows here with the time left. Activity opens the full list, including why something didn\'t work.'],
   ['#find', 'Go anywhere', () => 'Type a callsign, a frequency, a grid square or a command. The / key opens it, and ? lists every shortcut.'],
   ['#off', 'When you finish', () => S.can_off === false ? 'This saves your day and puts the radio\'s settings back the way they were.' : 'This saves your day, puts the radio\'s settings back the way they were, and turns it off.'],
-  ['#sides', 'The other side', () => 'Field is for VHF and UHF: APRS, running a net and emergency work. It has its own short tour.', 'Station']];
+  ['#sides', 'The other side', () => 'Field is for VHF and UHF: APRS, running a net and emergency work. It has its own short tour.', 'Station', 'field']];
 const FIELD = [
   [null, 'The VHF, UHF and field side', () => 'This side is for local radio: APRS, nets and deployments. The logs, scripts and forms work without a radio or the internet.', 'Overview'],
-  ['#fhead > button', 'Connect your radio', () => 'Choose your radio or TNC on the Setup page here first. After that, one press connects it.'],
+  ['#fhead > button', 'Connect your radio', () => 'Choose your radio or TNC in Settings first. After that, one press connects it.', 'Overview', 'aprs'],
   [() => nav('APRS'), 'APRS', () => 'See stations on a map and trade short messages. Your position is only sent when you press the button for it.', 'APRS'],
   [() => nav('Net control'), 'Run a net', () => 'Type a callsign to check someone in. Grayline keeps the list, the script and the clock. You do the talking.', 'Net control'],
   [() => nav('Deployment'), 'Deployments', () => 'Checklists, who is at which post, and ready-to-read reports for each job.', 'Deployment'],
+  [() => nav('Meshtastic'), 'Meshtastic', () => 'Plug in a Meshtastic device and press Find my devices. Then send messages, see who is nearby and change its settings from here.', 'Meshtastic'],
   [() => nav('Records'), 'Records', () => 'Past nets and deployments, with ICS forms you can print or save.', 'Records'],
   ['#fhead .stopb', 'Stop sending', () => 'Cancels a timed beacon and any message still being repeated. Esc works too.', 'Overview']];
 
@@ -28,7 +29,7 @@ export const tourDue = side => S.cfg.setup && !(S.cfg.toured || []).includes(sid
 const seen = side => { if (!(S.cfg.toured || []).includes(side)) keep('toured', [...(S.cfg.toured || []), side]); };
 
 export function startTour(side) {
-  $('tour')?.remove(); const L = side === 'field' ? FIELD : HF, hole = h('div.hole'), card = h('div.card', {role: 'dialog', ariaLabel: 'Tour', tabIndex: -1}), box = h('div', {id: 'tour'}, hole, card); let i = 0, target; document.body.append(box);
+  $('tour')?.remove(); const L = (side === 'field' ? FIELD : HF).filter(([, , , page, needs]) => (!page || shown(side, page)) && (!needs || (needs === 'field' ? fieldOn() : on(needs)))), hole = h('div.hole'), card = h('div.card', {role: 'dialog', ariaLabel: 'Tour', tabIndex: -1}), box = h('div', {id: 'tour'}, hole, card); let i = 0, target; document.body.append(box);
   const end = () => { removeEventListener('resize', place); removeEventListener('keydown', key, true); clearInterval(watch); box.remove(); seen(side); };
   const find = q => { const e = typeof q === 'function' ? q() : q && document.querySelector(q); return e && e.getClientRects().length ? e : null; };
   function place() { if (document.body.dataset.side !== side) return end(); target = find(L[i][0]); const r = target?.getBoundingClientRect(), W = innerWidth, H = innerHeight, c = card.getBoundingClientRect(), m = 16; box.classList.toggle('middle', !r); if (!r) { hole.style.cssText = ''; card.style.cssText = `left:${(W - c.width) / 2}px;top:${(H - c.height) / 2}px`; return; }

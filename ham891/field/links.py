@@ -59,6 +59,8 @@ class KissTcp:
 
 class KissSerial:
     """A TNC on a USB, serial or paired Bluetooth port."""
+    lines = False
+
     def __init__(self, on_bytes, on_lost=lambda: None, port="", baud=9600):
         self.on_bytes, self.on_lost, self.port, self.baud = on_bytes, on_lost, port, baud
         self.connected, self.address, self.name, self._s, self._lock = False, "", "", None, threading.Lock()
@@ -70,7 +72,7 @@ class KissSerial:
         if sys.platform != "win32":
             s.exclusive = True
         try:
-            s.rts = s.dtr = False                       # some cables key the radio from these lines
+            s.rts = s.dtr = self.lines                  # some cables key the radio from these lines
             s.open()
         except (OSError, ValueError) as e:
             low = str(e).lower()
@@ -185,7 +187,7 @@ class BleakLink:
                 pass
 
     def classic(self):
-        return ""                                       # Windows doesn't say; the address can be typed in Setup
+        return ""                                       # Windows doesn't say; the address can be typed in Settings
 
 
 def make(kind, on_bytes, on_lost, s):

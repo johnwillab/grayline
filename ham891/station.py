@@ -100,12 +100,13 @@ class Station(Digital, Morse, Mail, Hunt, Finish):
                 finally:
                     self.reading = False
             self.ptt.close(); self.rx.stop(); self.radio.close()
+        was = "hf" in self.cfg["off"]
         config.apply_setup(self.cfg, changes)
         self.identify()
         self.setups += 1
         if swap:
             self.use_parts(Parts(self.cfg))
-            self.want_radio = True
+        self.want_radio = "hf" not in self.cfg["off"] and (swap or was or self.want_radio)
 
     def identify(self):
         """The callsign, grid, bands or license changed."""

@@ -1,6 +1,6 @@
 [Setup]
 AppName=Grayline
-AppVersion=1.1.0
+AppVersion=1.2.0
 AppId={{8D1D5B0E-6C0B-4F0A-9C55-0E6E0F2B7A91}
 DefaultDirName={autopf}\Grayline
 DefaultGroupName=Grayline

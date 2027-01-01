@@ -10,7 +10,7 @@ import time
 from .. import config, online
 from ..places import grid_to_ll, ll_to_grid, path
 from . import aprs, binder, export, forms, jobs, script
-from . import links
+from . import links, mesh
 from .ble import LinkError
 from .civ import CivError, CivLink, Control
 from .desk import CALL, PRECEDENCE, Desk
@@ -53,9 +53,34 @@ class Field:
         self._net, self.net_msg = None, ""
         self._work, self.retry_at = threading.Lock(), 0.0
         self.image = self._latest()
-        if self.set["internet"]:
-            self._internet()
+        self.mesh = mesh.Mesh(self.dir, self.here, log, tasks, sim, self._taken)
+        self.features()
         threading.Thread(target=self._loop, daemon=True).start()
+
+    def on(self, name):
+        return name not in self.cfg.get("off", [])
+
+    def features(self):
+        """Parts that were turned off stop working, not just showing."""
+        if not self.on("aprs"):
+            self.stop()
+            if self.want:
+                self.disconnect()
+            if self._net:
+                self._net.set()
+                self._net, self.net_msg = None, ""
+        elif self.set["internet"]:
+            self._internet()
+        if not self.on("mesh") and self.mesh.want:
+            self.mesh.disconnect()
+
+    def _taken(self):
+        """Ports that belong to the HF radio or the VHF TNC."""
+        from .. import detect
+        r = self.cfg.get("rig") or {}
+        out = [r.get("port"), r.get("ptt_port"), self.set["kiss_port"] if self.set["radio"] == "kiss_serial" else ""]
+        out += [p["stable"] for p in detect.ports() if not r.get("kind") or r.get("ptt_port") == "auto" if "CP2102N" in p["stable"] + p["text"]]     # could be the HF interface, and opening that could key the radio
+        return [x for x in out if x and x != "auto"]
 
     def _make_link(self):
         if self._given:
@@ -80,11 +105,11 @@ class Field:
         if self._net:
             self._net.set()
             self._net, self.net_msg = None, ""
-        if self.set["internet"]:
-            self._internet()
+        self.features()
 
     def close(self):
         self._quit.set()
+        self.mesh.close()
         self.want = self.beacon_on = False
         self.pending.clear()
         self.civ.close()
@@ -106,7 +131,7 @@ class Field:
         if self.link.connected:
             return
         if not self.set["radio"]:
-            raise Problem("Choose your VHF or UHF radio in Setup first.")
+            raise Problem("Choose your VHF or UHF radio in Settings first.")
         if not self._work.acquire(blocking=False):
             raise Problem("Already working with the radio.")
         self.want, self.busy, self.msg = True, "connect", f"Looking for the {self.radio_name}"
@@ -181,7 +206,7 @@ class Field:
         if not self.civ.connected:
             self._control()
         if not self.civ.connected:
-            raise Problem(self.ctl_msg or "Live control is off. Turn it on in Setup.")
+            raise Problem(self.ctl_msg or "Live control is off. Turn it on in Settings.")
 
     def _drive(self, f):
         self._live()
@@ -407,7 +432,7 @@ class Field:
     def _send(self, info):
         self._need()
         if not self.cfg["mycall"] or self.cfg.get("license") == "none":
-            raise Problem("Sending needs a license and your callsign. Enter them in Setup on the HF side.")
+            raise Problem("Sending needs a license and your callsign. Enter them in Settings, Open Setup.")
         if self.busy:
             raise Problem("Wait until the radio's memory is done.")
         if self.uvl and self.image and self.aprs_channel() and self.aprs_channel() != self.aprs_hz:
@@ -505,7 +530,7 @@ class Field:
 
     # ---- the internet feed: receive only
     def _internet(self):
-        if self._net or self.sim:
+        if self._net or self.sim or not self.on("aprs"):
             return
         stop = self._net = threading.Event()
 
@@ -513,7 +538,7 @@ class Field:
             while not stop.is_set() and not self._quit.is_set():
                 h = self.here()
                 if not h or not self.cfg["mycall"]:
-                    self.net_msg = "The internet feed needs your callsign and grid square. Enter them in Setup on the HF side."
+                    self.net_msg = "The internet feed needs your callsign and grid square. Enter them in Settings, Open Setup."
                     return
                 try:
                     self.net_msg = "Connecting to the internet feed"
@@ -605,6 +630,7 @@ class Field:
 
     def act(self, a, p):
         d = self.desk
+        if a.startswith("mesh_"): return self.mesh.act(a, p)
         if a == "tune": return self.tune(p["mhz"], p.get("side", ""))
         elif a == "channel": return self.go_channel(p["n"], p.get("side", ""))
         elif a == "pick": self._drive(lambda: self.ctl.pick(p["side"]))
@@ -692,6 +718,7 @@ class Field:
 
     def get(self, what, q):
         d, t = self.desk, time.time()
+        if what.startswith("mesh"): return self.mesh.get(what, q)
         if what == "state":
             n, dep = d.net_now(), d.dep_now()
             late = d.q("SELECT COUNT(*) AS n FROM post WHERE t_out=0 AND dep=? AND seen+every*60<?", dep["id"], t)[0]["n"] if dep else 0
@@ -699,7 +726,7 @@ class Field:
                     "beacon": self.beacon_on, "next": self.next_beacon if self.beacon_on else 0, "sent": self.sent, "tx": t - self.last_tx < 2, "waiting": len(self.pending), "heard": len(self.heard), "net_msg": self.net_msg,
                     "unlocked": max(0, round(self.unlocked - t)), "image": self.image is not None, "aprs_hz": self.aprs_channel(), "net": n and n["name"], "dep": dep and dep["name"], "late": late, "role": dep["role"] if dep else "", "job": dep["job"] if dep else "", "tactical": dep["tactical"] if dep else "",
                     "control": self.civ.connected, "ctl_msg": self.ctl_msg, "tuned": self.tuned, "active_side": self.ctl.side, "aprs_ready": self.aprs_ready(),
-                    "binder": self.binder.d["name"], "last_rx": self.last_rx}
+                    "binder": self.binder.d["name"], "last_rx": self.last_rx, "mesh": self.mesh.ready, "mesh_new": self.mesh.unread()}
         if what == "about": return {"forms": forms.describe(), "precedence": PRECEDENCE, "symbols": {k: v for k, v in aprs.SYMBOLS.items() if k[0] == "/"}, "power": POWER, "tones": CTCSS, "jobs": jobs.describe(), "net_kinds": script.KINDS, "blanks": script.BLANKS}
         if what == "aprs": return {"stations": sorted(({k: v for k, v in s.items() if k != "raw"} for s in list(self.heard.values())), key=lambda s: -s["t"])[:600], "packets": [{k: p.get(k) for k in ("t", "call", "raw", "via", "path")} for p in list(self.packets)[-120:]], "messages": d.aprs_all()}
         if what == "channels":

@@ -38,7 +38,7 @@ def _run(*a):
     try:
         r = tools.run(a, capture_output=True, timeout=60)
     except FileNotFoundError:
-        raise BinderError("The PDF reader (Poppler) is missing. Settings, Setup, Extras on the HF side has the link.")
+        raise BinderError("The PDF reader (Poppler) is missing. Settings, Open Setup, Extras has the link.")
     except subprocess.TimeoutExpired:
         raise BinderError("Reading the PDF took too long.")
     if r.returncode:

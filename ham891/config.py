@@ -20,7 +20,9 @@ DEFAULTS = {"mycall": "", "grid": "", "setup": 0, "first_station": False, "toure
             "cluster_host": "dxc.nc7j.com:7373", "rbn": False, "macros": None, "favourites": [], "notify": True,
             "marks": [], "recent_forms": [], "watch": "",
             "my_park": "", "fill_log": True, "alert_country": True, "alert_state": False, "wwff": True, "wrl_logbook": "", "keys": {}, "quick": None, "home": "Station", "cover": "live", "size": 100, "wrl_pull": True, "known": {}, "state": "",
-            "contest": {"name": "", "send": "", "serial": False, "next": 1}, "nets": []}
+            "contest": {"name": "", "send": "", "serial": False, "next": 1}, "nets": [], "off": []}
+# Parts a person can turn off. Everything starts on, so a new part shows up for people who already use Grayline.
+FEATURES = ("hf", "ft8", "text", "morse", "pictures", "wspr", "winlink", "spots", "tools", "aprs", "nets", "deploy", "binder", "mesh")
 # Settings saved before there was a Setup page came from one station: an FT-891 with a separate sound interface.
 BEFORE_SETUP = {"setup": 1, "first_station": True, "toured": ["hf", "field"], "license": "G", "region": 2, "bands": ["40m", "20m"], "digital_top": 30, "group": "YARES",
                 "rig": {**RIG, "kind": "ft891", "name": "Yaesu FT-891", "port": "auto", "baud": 38400, "ptt": "rts", "ptt_port": "auto",
@@ -55,6 +57,13 @@ def load():
     cfg = json.loads(json.dumps({**DEFAULTS, **old, **{k: v for k, v in saved.items() if k in DEFAULTS}}))      # a copy, so lists aren't shared
     cfg["rig"] = {**RIG, **cfg["rig"]}
     return cfg
+
+
+def check_off(v):
+    off = [f for f in FEATURES if f in (v or [])]
+    if "hf" in off and all(f in off for f in FEATURES[9:]):
+        raise ValueError("Leave at least one part on.")
+    return off
 
 
 KINDS, PTTS = ("ft891", "hamlib", "network", "manual", "none"), ("rts", "dtr", "cat", "vox", "cm108", "none")
@@ -107,6 +116,8 @@ def check_setup(p):
     top = max(1, min(r["watts"], int(float(p.get("digital_top") or 50))))
     out.update(mycall=call, grid=grid[:4].upper() + grid[4:].lower(), license=lic, region=p["region"], bands=mine, rig=r, digital_top=top, setup=1,
                name=str(p.get("name", ""))[:40].strip(), qth=str(p.get("qth", ""))[:60].strip(), group=str(p.get("group", ""))[:40].strip())
+    if "off" in p:
+        out["off"] = check_off(p["off"])
     st = str(p.get("state", "")).strip().upper()
     if st and not re.fullmatch(r"[A-Z]{2}", st):
         raise ValueError("Write your state as two letters.")
@@ -146,6 +157,8 @@ def update(cfg, changes):
             if not re.fullmatch(r"[\w.-]{1,70}(:\d{1,5})?", v):
                 raise ValueError("Write the address like dxc.nc7j.com:7373.")
             cfg[k] = v
+        elif k == "off" and isinstance(v, list):
+            cfg[k] = check_off(v)
         elif k in TEXTS:
             cfg[k] = str(v)[:TEXTS[k]]
         elif k in CHOICES and v in CHOICES[k]:

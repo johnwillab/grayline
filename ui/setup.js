@@ -1,14 +1,16 @@
 // Setup: the first thing a new person sees, and where anyone changes radios. Nothing is kept until Save, and only one test here transmits.
-import {S, A, $, h, get, act, btn, field, toast, poll, facts, fromGrid, toGrid, meters} from '/core.js'; import {worldMap} from '/map.js';
-const STEPS = [['you', 'You'], ['radio', 'Radio'], ['sound', 'Sound and transmit'], ['bands', 'Bands and power'], ['extras', 'Extras'], ['check', 'Try it']];
+import {S, A, $, h, get, act, btn, field, toast, poll, facts, fromGrid, toGrid, meters} from '/core.js'; import {worldMap} from '/map.js'; import {chooser as features, FEATURES} from '/features.js';
+const ALL = [['use', 'What you use'], ['you', 'You'], ['radio', 'Radio'], ['sound', 'Sound and transmit'], ['bands', 'Bands and power'], ['extras', 'Extras'], ['check', 'Try it']];
 const WHERE = {ft891: ['Yaesu FT-891', 'Connected by its own USB cable. Grayline has a driver made for this radio.'], hamlib: ['Another radio, by cable', 'Icom, Kenwood, Yaesu, Elecraft, Xiegu and about 300 more, by USB or serial.'], network: ['A radio another program shares', 'flrig or rigctld, on this computer or your network.'],
   manual: ['A radio with no control cable', 'You turn the dial yourself. Grayline does the sound and the timing.'], none: ['No HF radio', 'Spots, the log, Winlink over the internet, and the VHF and field side.']};
 const KEY = {cat: ['By command', 'Through the same cable that controls the radio. Right for most radios with one USB cable.'], rts: ['A serial port\'s RTS line', 'Digirig and many other interfaces.'], dtr: ['A serial port\'s DTR line', 'Some home-made and older cables.'], cm108: ['The sound adapter\'s own pin', 'DRA boards, Digirig Lite and the AIOC cable.'],
   vox: ['VOX: the radio hears sound and transmits', 'SignaLink does this by itself. With a plain audio cable, turn VOX on at the radio.'], none: ['Don\'t transmit', 'Listening only.']};
+// With the HF side off there's no radio, sound or band to ask about.
+const uses = k => !C.off.includes(k), steps = () => ALL.filter(([k]) => uses('hf') || !['radio', 'sound', 'bands'].includes(k));
 let I, models, C, step, done, first, live;
 
 export async function openSetup(isFirst = false) {
-  first = isFirst; const c = S.cfg; C = structuredClone({mycall: c.mycall, grid: c.grid, name: c.name, qth: c.qth, state: c.state, license: c.license, region: c.region, bands: c.bands, digital_top: c.digital_top, group: c.group, rig: c.rig}); models = null; step = first ? 'hello' : 'you';
+  first = isFirst; const c = S.cfg; C = structuredClone({mycall: c.mycall, grid: c.grid, name: c.name, qth: c.qth, state: c.state, license: c.license, region: c.region, bands: c.bands, digital_top: c.digital_top, group: c.group, rig: c.rig, off: c.off || []}); models = null; step = first ? 'hello' : 'use';
   const box = $('setup'); box.hidden = false; box.replaceChildren(h('p.mute', {}, 'Looking at what\'s plugged in.')); await look();
   return new Promise(f => { done = () => { clearInterval(live); box.hidden = true; box.replaceChildren(); f(); }; draw(); });
 }
@@ -22,17 +24,18 @@ const P = (t, ...k) => h('section.panel.stack', {}, t ? h('h2', {}, t) : '', ...
 
 function draw() {
   clearInterval(live); const box = $('setup'); if (step === 'hello') return box.replaceChildren(hello());
-  const i = STEPS.findIndex(s => s[0] === step), body = PAGES[step](), msg = h('p.bad', {role: 'alert'});
+  const STEPS = steps(), i = STEPS.findIndex(s => s[0] === step), body = PAGES[step](), msg = h('p.bad', {role: 'alert'});
   const on = async b => { if (step === 'extras') return save(b, msg); if (step === 'check') return done(); const w = wrong(step); if (w) return msg.textContent = w; move(i + 1); };
   box.replaceChildren(h('div.setupin', {}, h('header.row', {}, h('img', {src: '/grayline.svg', alt: '', width: 44, height: 44}), h('h1', {}, 'Setup'), h('span.grow'), first || step === 'check' ? '' : btn('Close without saving', () => done())),
-    h('ol.steps', {}, STEPS.map(([k, n], j) => h('li', {class: ''}, h('button', {type: 'button', ariaCurrent: k === step ? 'step' : null, className: j < i ? 'past' : '', disabled: k === 'check' ? step !== 'check' : step === 'check', onclick: () => { const w = j > i && STEPS.slice(0, j).map(s => wrong(s[0])).find(Boolean); w ? msg.textContent = w : move(j); }}, `${j + 1}. ${n}`)))),
+    h('ol.steps', {style: `--n:${STEPS.length}`}, STEPS.map(([k, n], j) => h('li', {class: ''}, h('button', {type: 'button', ariaCurrent: k === step ? 'step' : null, className: j < i ? 'past' : '', disabled: k === 'check' ? step !== 'check' : step === 'check', onclick: () => { const w = j > i && STEPS.slice(0, j).map(s => wrong(s[0])).find(Boolean); w ? msg.textContent = w : move(j); }}, `${j + 1}. ${n}`)))),
     h('div.stack', {}, body), h('footer.row', {}, step === 'check' ? btn('Change something', () => move(1)) : i ? btn('Back', () => move(i - 1)) : first ? btn('Back', () => { step = 'hello'; draw(); }) : '', msg, h('span.grow'), btn(step === 'check' ? (first ? 'Open Grayline' : 'Done') : step === 'extras' ? 'Save and connect' : 'Next', on, 'go'))));
 }
-const move = j => { step = STEPS[j][0]; draw(); $('setup').scrollTop = 0; };
+const move = j => { step = steps()[j][0]; draw(); $('setup').scrollTop = 0; };
 
 // What's missing on a page, in plain words. The app checks everything again when it saves.
 function wrong(k) {
   const r = C.rig;
+  if (k === 'use') return !uses('hf') && !Object.keys(FEATURES).some(f => FEATURES[f][2] === 'field' && uses(f)) ? 'Leave at least one part on.' : '';
   if (k === 'you') return !C.license ? 'Choose your license.' : !C.mycall.trim() && C.license !== 'none' ? 'Enter your callsign.' : !fromGrid(C.grid) || C.grid.trim().length < 4 ? 'Click the map to set your grid square.' : '';
   if (k === 'radio') return !r.kind ? 'Choose how your radio is connected.' : ['hamlib', 'network'].includes(r.kind) && !r.model ? 'Choose your radio.' : ['ft891', 'hamlib'].includes(r.kind) && !r.port ? 'Choose the port your radio is on.' : r.kind === 'network' && !r.host ? 'Enter the other program\'s address.' : '';
   if (k === 'sound') return r.kind === 'none' ? '' : !r.ptt ? 'Choose how the computer makes the radio transmit.' : ['rts', 'dtr', 'cm108'].includes(r.ptt) && !r.ptt_port ? 'Choose the port that makes the radio transmit.' : !r.in || !r.out ? 'Choose both sound devices.' : '';
@@ -41,11 +44,13 @@ function wrong(k) {
 }
 
 function hello() { return h('div.hello', {}, h('img', {src: '/grayline.svg', alt: '', width: 96, height: 96}), h('h1', {}, 'Welcome to Grayline'),
-  h('p', {}, 'Grayline runs your ham station from one window: FT8, Morse, Winlink mail, voice, pictures, the log, and APRS and nets on VHF.'), h('p', {}, 'Setup takes about five minutes. Have your radio on and plugged in if you can. Grayline never transmits unless you press something that says so, and Stop is always at the top right.'),
+  h('p', {}, 'Grayline runs your ham station from one window: FT8, Morse, Winlink mail, voice, pictures, the log, APRS and nets on VHF, and Meshtastic.'), h('p', {}, 'Setup takes about five minutes, and less if you only use some of it. Have your radio on and plugged in if you can. Grayline never transmits unless you press something that says so, and Stop is always at the top right.'),
   h('div.row', {}, btn('Set up my station', () => move(0), 'go'), btn('Try it with a pretend radio', b => act('practice', {}, b).then(r => r && toast('A practice window is opening. Nothing in it reaches a real radio.'))))); }
 
 const PAGES = {
+  use() { return [P('What will you use?', h('p.mute', {}, 'Turn off what you don\'t want to see. You can change this any time in Settings.'), ...features(C, draw))]; },
   you() {
+    if (!uses('hf') && !uses('aprs')) C.license ||= 'none';           // no ham radio in use, so no license is needed
     const g = text(C, 'grid', {placeholder: 'FN31pr', style: 'width:120px', after: () => { const p = fromGrid(C.grid); if (p && C.grid.length > 3) map.home([p.lat, p.lon]); }}), p = fromGrid(C.grid || ''), map = worldMap(p && C.grid.length > 3 ? [p.lat, p.lon] : null, 250, null, (la, lo) => { C.grid = g.value = toGrid(la, lo); map.home([la, lo]); guess(la, lo); });
     const region = pick(C, 'region', Object.entries(I.regions)), guess = (la, lo) => { C.region = lo < -25 ? 2 : lo > 60 && la < 45 || lo > 145 ? 3 : 1; region.value = C.region; };
     const call = text(C, 'mycall', {placeholder: 'W1AW', style: 'width:130px;text-transform:uppercase'}), find = btn('Fill in from the US records', async b => { b.disabled = true; try { const r = await get('lookup', {call: C.mycall}); if (!r.found) toast('Not in the US license records. Fill in the rest by hand.'); else { const lic = {Technician: 'T', General: 'G', Advanced: 'A', Extra: 'E', 'Amateur Extra': 'E'}[r.class]; Object.assign(C, {name: C.name || (r.name || '').split(/[ ,]/)[0], state: r.state || C.state, grid: r.grid || C.grid, qth: C.qth || r.town?.replace(/ [\d-]{5,}$/, '') || '', license: lic || C.license, region: 2}); draw(); toast('Filled in. Check the grid: it comes from your license address.'); } } catch (e) { toast(e.message); } b.disabled = false; });
@@ -76,17 +81,18 @@ const PAGES = {
       P('', h('p.mute', {}, C.license === 'other' ? 'Grayline knows the widest band edges for your part of the world, not your country\'s own rules. You are responsible for staying inside those.' : 'Grayline follows the US segments for your license. It leaves out 60 meters, which has its own channel and power rules.'))];
   },
   extras() {
-    const missing = I.engines.filter(e => !e.ok);
-    return [P('Winlink mail', I.own_pat && I.own_pat === C.mycall.trim().toUpperCase() ? h('p', {}, 'You already use Pat, so its password and settings are used as they are.') : R('Winlink password', h('input', {type: 'password', autocomplete: 'off', value: C.winlink || '', placeholder: I.winlink ? 'Saved. Type to replace it' : 'Leave empty to skip', style: 'width:240px', oninput: e => C.winlink = e.target.value}), 'Kept on this computer. No account yet? Send your first message and Winlink makes one')),
+    const engines = I.engines.filter(e => uses('hf') || e.name === 'Poppler' && uses('binder')), missing = engines.filter(e => !e.ok);
+    return [!uses('hf') || !uses('winlink') ? '' : P('Winlink mail', I.own_pat && I.own_pat === C.mycall.trim().toUpperCase() ? h('p', {}, 'You already use Pat, so its password and settings are used as they are.') : R('Winlink password', h('input', {type: 'password', autocomplete: 'off', value: C.winlink || '', placeholder: I.winlink ? 'Saved. Type to replace it' : 'Leave empty to skip', style: 'width:240px', oninput: e => C.winlink = e.target.value}), 'Kept on this computer. No account yet? Send your first message and Winlink makes one')),
       P('Your group', R('Club or emergency group', text(C, 'group', {placeholder: 'ARES, RACES, club name', style: 'width:230px'}), 'Fills in the agency box on field forms')),
-      P('Helper programs', h('p', {}, missing.length ? 'Grayline uses these free programs. Everything else works without the missing ones.' : 'Everything is installed.'), h('div', {}, I.engines.map(e => h('div.set', {}, h('span', {}, `${e.name}`, h('small', {}, e.for)), e.ok ? h('span.good', {}, 'Installed') : h('span.row', {}, h('span.warn', {}, 'Missing'), !I.windows && e.package ? h('code', {}, `sudo apt install ${e.package}`) : h('a', {href: e.link, target: '_blank', rel: 'noopener noreferrer'}, 'Get it'))))), missing.length ? h('div', {}, btn('Look again', async () => { await look(); draw(); })) : ''),
-      P('VHF and UHF', h('p', {}, 'APRS, nets and field work have their own side of the app, with their own Setup page there. Any radio or TNC that speaks KISS will do, by Bluetooth, USB or network.'))];
+      !engines.length ? '' : P('Helper programs', h('p', {}, missing.length ? 'Grayline uses these free programs. Everything else works without the missing ones.' : 'Everything is installed.'), h('div', {}, engines.map(e => h('div.set', {}, h('span', {}, `${e.name}`, h('small', {}, e.for)), e.ok ? h('span.good', {}, 'Installed') : h('span.row', {}, h('span.warn', {}, 'Missing'), !I.windows && e.package ? h('code', {}, `sudo apt install ${e.package}`) : h('a', {href: e.link, target: '_blank', rel: 'noopener noreferrer'}, 'Get it'))))), missing.length ? h('div', {}, btn('Look again', async () => { await look(); draw(); })) : ''),
+      uses('aprs') ? P('VHF and UHF', h('p', {}, 'Choose your VHF or UHF radio in Settings after this. Any radio or TNC that speaks KISS will do, by Bluetooth, USB or network.')) : '',
+      uses('mesh') ? P('Meshtastic', h('p', {}, 'After this, open Meshtastic on the field side and press Find my devices.')) : ''].filter(Boolean);
   },
   check() {
     const a = h('div.set'), b = h('div.set'), c = h('div.set'), r = S.cfg.rig, says = h('p', {role: 'status'}), row = (el, name, ok, t) => el.replaceChildren(h('span', {}, name), h('span.' + (ok === null ? 'mute' : ok ? 'good' : 'warn'), {}, t));
     const key = btn('Transmit for one second', async e => { says.className = ''; says.textContent = 'Transmitting.'; const x = await act('setup_key', {}, e); says.className = x ? 'good' : 'bad'; says.textContent = !x ? 'It didn\'t work. The reason is at the bottom of the screen.' : x.seen === false ? 'The command went out, but the radio didn\'t say it was transmitting. Did its transmit light come on?' : x.seen ? 'The radio transmitted and stopped. Keying works.' : 'Done. Did the radio\'s transmit light come on for a second?'; });
-    const t = () => { row(a, r.kind === 'none' || S.manual ? 'HF radio' : S.rig, r.kind === 'none' ? null : S.radio, r.kind === 'none' ? 'None' : S.radio ? (S.manual ? 'Ready. You turn the dial' : `Connected, ${(S.freq / 1e6).toFixed(4)} MHz ${S.mode}`) : S.radio_msg || 'Looking for the radio'); row(b, 'Callsign and grid', true, [S.cfg.mycall || 'Listening only', S.cfg.grid].join(', ')); row(c, 'Bands', S.cfg.bands.length ? true : null, S.cfg.bands.map(meters).join(', ') || 'None'); key.disabled = !S.radio; }; t(); live = setInterval(t, 500);
-    return [P('Saved', a, b, c), r.kind === 'none' || r.ptt === 'none' || S.cfg.license === 'none' ? '' : P('Test transmitting', h('p', {}, 'This makes the radio transmit for one second with no sound, so almost nothing goes out. Connect an antenna or dummy load first, and put the radio in USB or its data mode.'), h('div.row', {}, key, says)),
+    const hf = !(S.cfg.off || []).includes('hf'), t = () => { a.hidden = c.hidden = !hf; row(a, r.kind === 'none' || S.manual ? 'HF radio' : S.rig, r.kind === 'none' ? null : S.radio, r.kind === 'none' ? 'None' : S.radio ? (S.manual ? 'Ready. You turn the dial' : `Connected, ${(S.freq / 1e6).toFixed(4)} MHz ${S.mode}`) : S.radio_msg || 'Looking for the radio'); row(b, 'Callsign and grid', true, [S.cfg.mycall || 'Listening only', S.cfg.grid].join(', ')); row(c, 'Bands', S.cfg.bands.length ? true : null, S.cfg.bands.map(meters).join(', ') || 'None'); key.disabled = !S.radio; }; t(); live = setInterval(t, 500);
+    return [P('Saved', a, b, c), !hf || r.kind === 'none' || r.ptt === 'none' || S.cfg.license === 'none' ? '' : P('Test transmitting', h('p', {}, 'This makes the radio transmit for one second with no sound, so almost nothing goes out. Connect an antenna or dummy load first, and put the radio in USB or its data mode.'), h('div.row', {}, key, says)),
       first ? P('What\'s next', h('p', {}, 'A short tour starts when you open Grayline. You can skip it, and see it again from Settings.')) : ''];
   }};
 
@@ -102,5 +108,5 @@ function chooser() {
 function tester() { const r = C.rig, out = h('p', {role: 'status'}); return h('div.row', {}, btn('Test the connection', async b => { const w = wrong('radio'); if (w) return out.textContent = w; out.className = 'mute'; out.textContent = r.kind === 'hamlib' && !r.baud ? 'Trying each speed. This can take a minute.' : 'Asking the radio.';
   const x = await act('setup_test', {rig: r, bauds: r.kind === 'hamlib' && !r.baud ? [115200, 38400, 19200, 9600, 4800, 57600] : []}, b); if (!x) return out.textContent = ''; if (x.ok && r.kind === 'hamlib' && x.baud) r.baud = x.baud; out.className = x.ok ? 'good' : 'bad'; out.textContent = x.ok ? `It works. The radio is on ${(x.freq / 1e6).toFixed(4)} MHz, ${x.mode}${x.baud && r.kind === 'hamlib' ? `, at speed ${x.baud}` : ''}.${x.power == null ? ' Its power can\'t be read from here.' : ''}` : x.why; }), h('span.mute.small', {}, 'Only reads. Never transmits.'), out); }
 
-async function save(b, msg) { const j = STEPS.findIndex(s => wrong(s[0])); if (j >= 0) { const w = wrong(STEPS[j][0]); move(j); return toast(w); }
-  const r = await act('setup_save', {...C, region: +C.region}, b); if (!r) return; delete C.winlink; await facts(); await poll(); move(5); }
+async function save(b, msg) { if (!uses('hf')) { C.rig.kind ||= 'none'; } const STEPS = steps(), j = STEPS.findIndex(s => wrong(s[0])); if (j >= 0) { const w = wrong(STEPS[j][0]); move(j); return toast(w); }
+  const r = await act('setup_save', {...C, region: +C.region}, b); if (!r) return; delete C.winlink; await facts(); await poll(); move(steps().length - 1); }

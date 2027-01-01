@@ -1,12 +1,12 @@
 # Grayline
-> **Early test version.** It has been tested with pretend radios on Linux and Windows. Only an older version has been used on the air, and only with a
-> Yaesu FT-891. Try your first transmission into a dummy load, stay near the radio, and please report what happens under Issues.
+> **What's been tested:** pretend radios on Linux and Windows, and Meshtastic's own device software running on a computer. Only an older version has been
+> used on the air, and only with a Yaesu FT-891. No physical Meshtastic device has been tried yet. Try your first transmission into a dummy load, stay near the radio, and please report what happens under Issues.
 
 A whole ham station in one window, for Linux and Windows. Two sides, switched at the top left:
 - **HF station**: FT8, FT4, JT9, automatic Morse, keyboard modes, SSTV, WSPR, Winlink mail with forms, radio control, spots, maps and the log.
-- **VHF, UHF and field**: APRS map and messages, net control, deployments, ICS forms and a searchable field binder.
+- **VHF, UHF and field**: APRS map and messages, net control, deployments, ICS forms, a searchable field binder, and Meshtastic.
 
-The first time it opens, Setup asks about you, your radio and your antenna, then a two-minute tour shows you around. Both are in Settings later.
+The first time it opens, Setup asks which parts you want, about you, your radio and your antenna, then a two-minute tour shows you around. Both are in Settings later.
 **Try it with a pretend radio** opens a practice window that can't reach a real one.
 
 ## What it works with
@@ -18,6 +18,7 @@ The first time it opens, Setup asks about you, your radio and your antenna, then
 | A radio with no control cable | You turn the dial; Grayline does the sound and the timing |
 | Keying | By command, a serial port's RTS or DTR line, VOX, or a sound adapter's own pin (Linux) |
 | VHF and UHF packet | Any KISS TNC or radio: Bluetooth LE, USB, serial, paired Bluetooth, or network (Dire Wolf) |
+| Meshtastic devices | USB, Bluetooth or network. Firmware 2.7 and 2.8 |
 | TYT UVL-15W | Also live tuning and reading channels, over Bluetooth |
 
 What it can't do: a radio only gets the controls its Hamlib driver has. Channel programming is only for the UVL-15W and is locked until it has
@@ -36,6 +37,32 @@ and job pages are only filled in from a binder laid out like the YARES one.
 
 If a helper program is missing, only its part is off. Settings, Open Setup, Extras lists them.
 
+## Meshtastic
+Open **Field, Meshtastic** and press **Find my devices**. Grayline looks on USB, Bluetooth and your network. Bluetooth asks for the PIN on the device's
+screen once (123456 if it has no screen); on Windows, pair it in Windows' own Bluetooth settings first. A new device needs its region chosen before it can transmit.
+- Send messages to a channel or one person, and see whether they were delivered.
+- See who is around, on a list and a map, with signal, distance and battery. Check the route to someone.
+- Add, share and join channels with the same links the phone apps use.
+- Change the device's settings, each by its number. Several changes are saved together, and Grayline reads them back from the device.
+
+One device is connected at a time. Updating firmware, QR codes and controlling a distant device over the mesh aren't included. The device sends its own
+announcements on its own schedule, and **Stop** in Grayline doesn't change that.
+
+## Settings by number
+Every setting for both sides is on one page, and each has a number that stays the same. Search for a word or a number, or type the change: `103 = 3` sets
+the colors to dark. The same works in the **/** box on any page. **Copy mine** makes a list to send someone, without names, places, keys or passwords, and
+**Paste a list** shows every change before making it.
+
+| Numbers | What they're for |
+|---|---|
+| 101 to 108 | Everyday: colors, text size, distances, which page opens |
+| 201 to 214 | Parts to turn on or off |
+| 301, 401, 501, 601 and up | HF radio, mail, log, spots and alerts |
+| 701, 801 and up | VHF, UHF and APRS, then Meshtastic in Grayline |
+| 5001 to 7999 | Inside the Meshtastic device: region 5607, preset 5602, hops 5608, power 5610 |
+
+A part that's off leaves the menus and stops running. Nothing it saved is deleted.
+
 ## The log
 - FT8, FT4 and JT9 contacts log themselves. For the rest, type a callsign at the top of the Log page and press Enter. The frequency and mode follow
   your radio, and it shows who they are and whether you've worked them before.
@@ -47,7 +74,7 @@ If a helper program is missing, only its part is off. Settings, Open Setup, Extr
 - Names come from the public US and Canadian license records. They are remembered for 90 days, so they also work without internet.
 
 ## Transmitting
-- Nothing transmits until you press something that says so. **Stop** and the Esc key always end it, on every page.
+- Your ham radios never transmit until you press something that says so. **Stop** and the Esc key always end it, on every page.
 - Grayline keeps to your license's US segments and the bands you chose. Elsewhere it knows only the widest band edges for your region, so you must
   keep to your own country's rules. **You are the control operator.**
 - A watchdog ends any transmission that runs too long, and digital power is held under the limit you set when the radio can report it.
@@ -62,7 +89,7 @@ If a helper program is missing, only its part is off. Settings, Open Setup, Extr
 
 ## Where things are kept
 Linux `~/.config/ham891` (its first name), Windows `%APPDATA%\Grayline`. Nothing is sent anywhere except the services you use: spots, callsign
-lookups, Winlink, weather, and World Radio League or a DX cluster if you turn them on.
+lookups, Winlink, weather, map pictures, and World Radio League or a DX cluster if you turn them on.
 
 ## For developers
 `python3 -m ham891 --sim` runs with the pretend radio. `python3 -m pytest tests` runs the tests; `tests/e2e_*.py` use real decoders and sound loops.
@@ -71,4 +98,7 @@ The Windows installer also carries these programs, unchanged, each under its own
 [Pat](https://github.com/la5nta/pat/tree/v1.1.0), [ardopcf](https://github.com/pflarue/ardop/tree/1.0.4.1.3) and
 [Poppler](https://github.com/oschwartz10612/poppler-windows/tree/v26.09.0-0). The links lead to their source code.
 
-Licensed under the GNU GPL version 3 or later. Parts of the UVL-15W code come from [CHIRP](https://chirpmyradio.com).
+Against real Meshtastic firmware, run `meshtasticd -s` and connect to `localhost`. `packaging/mesh_table.py` rebuilds the settings table from Meshtastic's definitions.
+
+Licensed under the GNU GPL version 3 or later. The Meshtastic settings table comes from [Meshtastic's definitions](https://github.com/meshtastic/protobufs/tree/v2.8.4) (GPL 3). Meshtastic is a
+registered trademark of Meshtastic LLC, and Grayline isn't connected with it. Parts of the UVL-15W code come from [CHIRP](https://chirpmyradio.com).

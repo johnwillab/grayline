@@ -102,9 +102,9 @@ class Spots:
     def sync(self):
         """Match the connections to the settings."""
         want = {}
-        if self.cfg["cluster"]:
+        if self.cfg["cluster"] and "spots" not in self.cfg["off"]:
             want["Cluster"] = self.cfg["cluster_host"]
-        if self.cfg["rbn"]:
+        if self.cfg["rbn"] and "spots" not in self.cfg["off"]:
             want["RBN"] = "telnet.reversebeacon.net:7000"
         for k in list(self.nodes):
             if want.get(k) != self.nodes[k].at:

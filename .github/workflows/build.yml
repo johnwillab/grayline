@@ -35,7 +35,7 @@ jobs:
       - name: How Hamlib answers here
         run: python packaging/hamlib_check.py
       - name: Tests that don't need Linux sound or WSJT-X
-        run: python -m pytest -q -n 4 --dist loadfile tests/test_core.py tests/test_setup.py tests/test_rigs.py tests/test_links.py tests/test_session.py tests/test_field.py tests/test_log.py tests/test_server.py
+        run: python -m pytest -q -n 4 --dist loadfile tests/test_core.py tests/test_setup.py tests/test_rigs.py tests/test_links.py tests/test_session.py tests/test_field.py tests/test_log.py tests/test_server.py tests/test_mesh.py
   windows-installer:
     runs-on: windows-latest
     timeout-minutes: 30

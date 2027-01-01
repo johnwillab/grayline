@@ -79,7 +79,7 @@ def main():
     if parts:
         st.use_parts(parts)
     st.identify()
-    st.want_radio = bool(cfg["setup"])
+    st.want_radio = bool(cfg["setup"]) and "hf" not in cfg["off"]
     st.start()
     from . import window
     kind = None if a.no_window else window.choose(a.browser)

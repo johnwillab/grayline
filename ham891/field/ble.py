@@ -17,6 +17,8 @@ class LinkError(Exception):
 
 
 class BleLink:
+    service = SERVICE                               # what to look for; a Meshtastic device offers a different one
+
     def __init__(self, on_bytes, on_lost=lambda: None):
         self.on_bytes, self.on_lost = on_bytes, on_lost
         self.connected, self.address, self.name = False, "", ""
@@ -38,6 +40,7 @@ class BleLink:
         self._dbus = dbus
         ctx = GLib.MainContext.default()
         self._bus = dbus.SystemBus(private=True, mainloop=dbus.mainloop.glib.DBusGMainLoop())
+        self._bus.set_exit_on_disconnect(False)     # or the whole app would close if the bus restarted
         if not getattr(BleLink, "external_loop", False) and ctx.acquire():
             ctx.release()                           # no window is running the main loop, so run it here
             self._loop = GLib.MainLoop()
@@ -78,7 +81,7 @@ class BleLink:
                 found = []
                 for p, i in self._objects().items():
                     d = i.get(DEV)
-                    if d and SERVICE in [str(u) for u in d.get("UUIDs", [])] and ("RSSI" in d or d.get("Connected")):
+                    if d and self.service in [str(u) for u in d.get("UUIDs", [])] and ("RSSI" in d or d.get("Connected")):
                         found.append({"address": str(d["Address"]), "name": str(d.get("Name", "")), "path": str(p),
                                       "signal": int(d.get("RSSI", 0))})
                 if stop_on and any(f["address"] == stop_on for f in found) or not stop_on and found and time.time() > end - seconds + 4:
@@ -116,7 +119,7 @@ class BleLink:
     def _known(self):
         """Radios BlueZ still remembers from a scan a moment ago."""
         return [{"address": str(i[DEV]["Address"]), "name": str(i[DEV].get("Name", "")), "path": str(p), "signal": int(i[DEV].get("RSSI", 0))}
-                for p, i in self._objects().items() if DEV in i and SERVICE in [str(u) for u in i[DEV].get("UUIDs", [])]]
+                for p, i in self._objects().items() if DEV in i and self.service in [str(u) for u in i[DEV].get("UUIDs", [])]]
 
     def connect(self, address=None):
         self._start()

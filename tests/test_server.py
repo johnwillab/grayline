@@ -46,3 +46,27 @@ def test_key_never_returned(app):
     config.set_wrl_key("SECRETKEY")
     assert "SECRETKEY" not in json.dumps(call("/api/state")[1]) and call("/api/state")[1]["wrl_key"] is True
     assert os.name == "nt" or (config.DIR / "wrl_key").stat().st_mode & 0o077 == 0        # Windows keeps other accounts out of AppData itself
+
+
+# ---- parts people turn off
+def test_parts_turn_off_one_at_a_time(app):
+    st, s, call = app
+    for n in ("binder", "nets", "binder"): assert call("/api/part", {"name": n, "on": False})[0] == 200
+    assert st.cfg["off"] == ["nets", "binder"] and config.load_json("settings.json", {}).get("off", st.cfg["off"]) == ["nets", "binder"]
+    assert call("/api/part", {"name": "nets", "on": True})[0] == 200 and st.cfg["off"] == ["binder"]
+    assert call("/api/part", {"name": "nonsense", "on": False})[0] == 400
+    assert call("/api/settings", {"changes": {"off": ["junk", "spots"]}})[0] == 200 and st.cfg["off"] == ["spots"]
+
+
+def test_hf_waits_until_the_radio_has_its_settings_back(app):
+    st, s, call = app
+    c, r = call("/api/part", {"name": "hf", "on": False}); assert c == 400 and "Power off or Finish" in r["error"] and st.cfg["off"] == []
+    st.radio.close(); assert call("/api/part", {"name": "hf", "on": False})[0] == 200 and st.want_radio is False
+    for n in ("aprs", "nets", "deploy", "binder"): assert call("/api/part", {"name": n, "on": False})[0] == 200
+    c, r = call("/api/part", {"name": "mesh", "on": False}); assert c == 400 and "at least one" in r["error"]
+
+
+def test_parts_that_are_off_stop_running(app, monkeypatch):
+    st, s, call = app
+    assert call("/api/f/state")[1]["mesh"] is False
+    c, r = call("/api/f/mesh_send", {"conv": "c0", "text": "x"}); assert c == 400 and "Connect a Meshtastic device" in r["error"]

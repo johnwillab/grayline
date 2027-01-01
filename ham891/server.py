@@ -82,6 +82,14 @@ def make(station, port=0, sim=False):
 
     starts = {"ft8_start", "text_start", "sstv_start", "wspr_start", "cw_start", "voice", "wl_radio", "wl_listen", "carrier", "resume"}
 
+    def may_turn_off(off):
+        """A radio that's in use has to be finished with first, so it gets its settings back."""
+        now = st.cfg["off"]
+        if "hf" in off and "hf" not in now and (st.radio.connected and not sim or st.activity != "idle"):
+            raise Busy("Press Power off or Finish first, so the radio gets its settings back. Then turn the HF station off.")
+        if "winlink" in off and st.activity == "winlink" or "aprs" in off and "aprs" not in now and field.busy:
+            raise Busy("That part is busy. Let it finish, then turn it off.")
+
     def act(a, p):
         if a in starts and st.activity in ("ft8", "text", "cw", "sstv", "wspr") and not st.keyed_at and not st.tx_on:
             st.stop_all()                   # only listening, so switching over needs no extra step
@@ -112,9 +120,9 @@ def make(station, port=0, sim=False):
             for k in ("model", "baud"): r[k] = int(r[k] or 0)
             return st.try_radio(r, [int(b) for b in p.get("bauds", [])][:8])
         elif a == "setup_save":
-            new = config.check_setup(p); pw = p.get("winlink")
+            new = config.check_setup(p); pw = p.get("winlink"); may_turn_off(new.get("off", []))
             if pw: config.save_json("winlink.json", {"password": str(pw)[:60]})
-            st.setup_save(new); field.cfg = st.cfg; field.settings_changed()
+            st.setup_save(new); field.cfg = st.cfg; field.settings_changed(); spots.sync()
         elif a == "setup_key": return st.try_keying()
         elif a == "setup_listen":
             if st.fixed: return {"db": -30}
@@ -190,7 +198,18 @@ def make(station, port=0, sim=False):
         elif a == "log_import":
             n, skipped = st.book.import_adif(p["text"]); return {"added": n, "skipped": skipped}
         elif a == "log_retry": st.book.retry_failed()
-        elif a == "settings": config.update(st.cfg, p["changes"])
+        elif a == "part":                                    # one part on or off, so two changes at once can't undo each other
+            if p["name"] not in config.FEATURES: raise ValueError("There's no such part.")
+            act("settings", {"changes": {"off": [f for f in config.FEATURES if (not p["on"] if f == p["name"] else f in st.cfg["off"])]}})
+            return {"off": st.cfg["off"]}
+        elif a == "settings":
+            c, was = p["changes"], "hf" in st.cfg["off"]
+            if "off" in c: may_turn_off(c["off"])
+            config.update(st.cfg, c)
+            if "off" in c:
+                if "hf" in st.cfg["off"]: st.want_radio = False
+                elif was: st.want_radio = bool(st.cfg["setup"])
+                field.features(); spots.sync()
         elif a == "cover":
             data = base64.b64decode(p["image"].split(",", 1)[1])
             if data[:3] != b"\xff\xd8\xff": raise ValueError("That picture couldn't be read.")

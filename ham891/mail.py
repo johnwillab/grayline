@@ -244,7 +244,7 @@ class Mail:
     def _mail_timer(self):
         last = time.time()
         while not self.quit.wait(5):
-            every = self.cfg["poll_minutes"]
+            every = 0 if "winlink" in self.cfg["off"] else self.cfg["poll_minutes"]
             if every and time.time() - last >= every * 60 and self.activity == "idle":
                 last = time.time()
                 self.winlink_internet()
