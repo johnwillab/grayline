@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds dist/grayline_VERSION_all.deb for Ubuntu 24.04, Debian 13 and newer.
 set -e
-cd "$(dirname "$0")/.."; v="${1:-1.0.0}"; d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT
+cd "$(dirname "$0")/.."; v="${1:-1.1.0}"; d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/DEBIAN" "$d/usr/bin" "$d/usr/share/grayline" "$d/usr/share/applications" "$d/usr/share/icons/hicolor/scalable/apps" "$d/usr/share/doc/grayline" dist
 cp -r ham891 ui "$d/usr/share/grayline/"; find "$d" -name __pycache__ -prune -exec rm -rf {} +
 cp ui/grayline.svg "$d/usr/share/icons/hicolor/scalable/apps/grayline.svg"; cp README.md "$d/usr/share/doc/grayline/"; cp LICENSE "$d/usr/share/doc/grayline/copyright"
